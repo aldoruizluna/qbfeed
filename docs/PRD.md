@@ -12,8 +12,9 @@
 (JSON, JSON Lines, CSV/TSV, RSS/Atom/XML, TOML, Markdown, HTML or plain text),
 finds every torrent reference in it (magnet links, `.torrent` URLs, info hashes and
 local `.torrent` files), and adds them to a running qBittorrent instance through its
-Web UI API. The user pastes or pipes the data, and qbfeed turns it into downloads
-without any copying one link at a time.
+Web UI API. Links to ordinary files (`.iso`, `.zip`, `.mp4`, `.pdf`, …) in the same
+input are downloaded by qbfeed itself into a download folder. The user pastes or pipes
+the data, and qbfeed turns it into downloads without any copying one link at a time.
 
 ## 2. Problem
 
@@ -52,6 +53,8 @@ shape needs its own glue script.
 - Being a long-running daemon. Watch mode is planned for v0.2, see §10.
 - Supporting clients other than qBittorrent.
 - Downloading `.torrent` URLs locally. qBittorrent fetches them itself.
+- Being a full download manager (segmented downloads, mirrors, schedules, browser
+  capture). Direct downloads (§5.11) cover one file per link, with resume.
 
 ## 4. Users and use cases
 
@@ -77,6 +80,8 @@ home server or a seedbox, and is comfortable in a terminal.
 | FR-1 | Positional arguments are files. `-` means stdin. |
 | FR-2 | With no positional arguments and a piped stdin, read stdin. |
 | FR-3 | `--clipboard` reads the system clipboard (`pbpaste`, `wl-paste`/`xclip`/`xsel`, PowerShell `Get-Clipboard`). |
+| FR-3a | Every surface reads a file the same way: a `.torrent` is uploaded; an RTF document is converted to its visible text plus hyperlink targets; UTF-8 and UTF-16 text is read as is; PDF, Word/zip, image and other binary files are refused with a message that names the file and says to paste its text. |
+| FR-3b | Drag and drop: a file dropped anywhere on the browser page (or picked with Choose files) is read and searched at once, without pressing Find; a path pasted into the TUI by dropping a file on the terminal is read as that file. Adding still needs Add. |
 | FR-4 | A file argument that holds a valid bencoded torrent is added as a torrent file and is not parsed as text. |
 | FR-5 | Each input is capped at 16 MiB. Larger inputs are rejected with a clear error. |
 
@@ -175,6 +180,19 @@ home server or a seedbox, and is comfortable in a terminal.
 | FR-90 | `qbfeed tui` offers the same four tabs and the same capabilities as the browser interface, keyboard-first, built with Textual as the optional extra `qbfeed[tui]`. Without Textual, `qbfeed tui` says how to install it. |
 | FR-91 | It shares the engine, the vocabulary and the history with the CLI and the browser interface, and renders the same direction in the terminal (stamp frames readable without colour, `NO_COLOR` honoured). |
 
+### 5.11 Direct downloads
+
+| ID | Requirement |
+|---|---|
+| FR-100 | A `http(s)` link whose path ends in a known file extension (archives, disc images, installers, packages, video, audio, images, documents, fonts, checksums and signatures) is a **file**, not a torrent: qbfeed downloads it itself, in the same run as the torrents. In a record, each file link is its own item; a record with a single file link lends it the record's name and size. |
+| FR-101 | Files go to `~/Downloads`, or `--download-dir`, `QBFEED_DOWNLOAD_DIR`, or `[downloads] dir` in the config file, in that order of precedence. The folder is created if needed. |
+| FR-102 | The file name comes from `Content-Disposition`, else the link's last path segment; it is made safe (no path separators, no `..`, no control characters, at most 200 characters) so nothing is written outside the folder. A taken name gets ` (1)`, ` (2)`…; the same name with the same size is `exists` and is not downloaded again. |
+| FR-103 | A file arrives as `name.<code>.part`, the code a hash of the whole link so links that end the same way never share a partial file, and is renamed when complete. Running the same link again resumes with a `Range` request carrying the server's validator in `If-Range` (strong ETag, else Last-Modified) beside a notes file; a changed file, a size that no longer matches, or a 416 for a partial file of unknown origin starts over once; a server that ignores ranges restarts the file; a short body is `failed` with "adding it again resumes it". Free space is checked again while writing; below 64 MiB the download stops and keeps its partial file. |
+| FR-104 | Before writing, qbfeed refuses a response that is a web page (`text/html`) when a file was expected, and a file larger than the folder's free space. HTTP errors, refused connections and timeouts are `failed` with the host and the reason. |
+| FR-105 | `saved` is the success status for files. Files still download when qBittorrent is unreachable; the torrents are then `not sent` and the exit code is 3. Ctrl-C (CLI) or Stop (browser, TUI) leaves the `.part` file for later and marks the file `not sent`. |
+| FR-106 | `--no-downloads` ignores file links; `--any-file` also downloads links without a file extension (download endpoints), taking the extension from the content type. `--any-file` conflicts with `--no-downloads` and with `--any-url`. |
+| FR-107 | The CLI shows a progress line on a terminal and states the folder in the header (`files to ~/Downloads`); `-i` names both destinations. The browser and the TUI show files in the same list with a "to folder" cell, a file budget line (count, size, free space in the folder), live progress in Watching, a Stop action, and the history. The browser offers "Download them as files" when web links were ignored. |
+
 ## 6. Non-functional requirements
 
 | ID | Requirement |
@@ -188,7 +206,7 @@ home server or a seedbox, and is comfortable in a terminal.
 
 ## 7. CLI specification
 
-`qbfeed --help` is the specification; [GUIDE §14](GUIDE.md#14-command-reference) quotes it
+`qbfeed --help` is the specification; [GUIDE §15](GUIDE.md#15-command-reference) quotes it
 word for word, and a test fails if the two drift apart.
 
 ## 8. Architecture
@@ -212,11 +230,12 @@ inputs ──► cli.gather_inputs ──► extract.extract(text) ──► lis
 | `extract.py` | format detection, record walking, text scanning, dedupe |
 | `client.py` | qBittorrent WebAPI v2 client; errors carry a short reason and a next step |
 | `config.py` | settings resolution and validation, `password_command`, `[web]` password hash |
-| `engine.py` | shared by every surface: `find()` over sources, `Session` (connect, existing, add, categories, tags, free space, torrents) |
+| `engine.py` | shared by every surface: `find()` over sources, `Session` (connect, existing, add, categories, tags, free space, torrents), `split()` into torrents and files |
+| `downloads.py` | the standard-library downloader: safe names, `.part` and resume, free-space and web-page checks, a small background manager for the browser and the TUI |
 | `history.py` | local history of batches (JSON Lines, mode 600) |
 | `cli.py` | arguments, the report, preview/confirm, exit codes |
 | `web/` | the standard-library server and its page (`static/index.html`, `app.css`, `app.js`) |
-| `tui.py` | the Textual application |
+| `tui/` | the Textual application (`qbfeed[tui]`) |
 
 ## 9. Acceptance criteria
 
@@ -234,13 +253,16 @@ inputs ──► cli.gather_inputs ──► extract.extract(text) ──► lis
 8. The browser interface passes its server tests (host and token checks, find/add/watch/
    history, network login and lockout) and an independent impeccable finish review.
 9. The terminal interface passes its Textual pilot tests and an impeccable review.
+10. Direct downloads pass tests against a local file server: names, resume, restart,
+    web-page refusal, free space, stop, `--any-file`, and the browser's add/watch/history
+    flow for files.
 
 ## 10. Roadmap
 
 | Version | Scope |
 |---|---|
 | v0.1 | Everything in §5 except FR-67, FR-68 and FR-74 to FR-76. |
-| v0.2 | Two impeccable critique rounds on the CLI (24/40 → 28/40, then 35 more findings fixed), the shared engine, the browser interface and the terminal interface. |
+| v0.2 | Two impeccable critique rounds on the CLI (24/40 → 28/40, then 35 more findings fixed), the shared engine, the browser interface, the terminal interface, and direct downloads of file links (§5.11). |
 | v0.3 | `qbfeed watch DIR`: process text files dropped into a folder, then move them to `done/` or `failed/`. Optional clipboard watcher. |
 | v0.4 | YAML input when PyYAML is installed (an optional extra). Per-run `--sequential`, `--first-last`, speed limits. A config profile for several qBittorrent instances. |
 | Later | Browser bookmarklet or share-sheet shortcut that posts the selection to qbfeed. |
@@ -250,6 +272,8 @@ inputs ──► cli.gather_inputs ──► extract.extract(text) ──► lis
 | Risk / question | Mitigation / decision |
 |---|---|
 | Heuristics pick up a URL that is not a torrent | Generic URLs are only accepted in torrent-shaped records or with `--any-url`. `--dry-run` shows everything first. |
+| A file link leads to a page, not the file | The downloader refuses `text/html` where a file was expected and saves nothing; the reason says so. |
+| A server suggests a hostile file name | Names are reduced to a safe base name inside the download folder (FR-102). |
 | Heuristics miss a source's download link | `--any-url`, or `--format text` to scan the raw text. Add the key to the recognised list (one-line change). |
 | `.torrent` URLs cannot be checked for duplicates before adding | qBittorrent itself ignores a torrent it already has. qbfeed reports these as `added` or `queued`, because it cannot know in advance; a refusal of a torrent qBittorrent turns out to have reads `exists`. |
 | Pending (202) adds may still fail inside qBittorrent | Reported as `queued`, not `added`. The final state is visible in qBittorrent's log. |

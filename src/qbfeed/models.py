@@ -68,11 +68,13 @@ class Item:
     origin: str = ""
     data: bytes | None = field(default=None, repr=False)
     size: int | None = None  # bytes, when the input or the .torrent says
+    # (path inside the torrent, size) per file, once the torrent itself has been read
+    files: tuple[tuple[str, int], ...] = field(default=(), repr=False)
 
     def dedupe_key(self) -> str:
         if self.info_hash:
             return "hash:" + self.info_hash
-        if self.kind == "url":
+        if self.kind in ("url", "download"):
             parts = urlsplit(self.source)
             return "url:" + urlunsplit(
                 (parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, "")
@@ -85,7 +87,7 @@ class Item:
             return self.rename
         if self.name:
             return self.name
-        if self.kind == "url":
+        if self.kind in ("url", "download"):
             return short_url(self.source)
         if self.kind == "file":
             return os.path.basename(self.source)
@@ -102,7 +104,7 @@ def short_url(url: str) -> str:
     """The file name of a .torrent URL, else the URL without its query string."""
     parts = urlsplit(url)
     base = unquote(parts.path.rsplit("/", 1)[-1])
-    if base.lower().endswith(".torrent"):
+    if "." in base.strip("."):
         return base
     return redact_url(url).split("://", 1)[-1]
 

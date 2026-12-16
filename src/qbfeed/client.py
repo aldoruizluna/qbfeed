@@ -71,6 +71,7 @@ class QBittorrentClient:
         self._opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
         )
+        self._webapi: tuple[int, ...] | None = None
 
     # -- transport ----------------------------------------------------------
 
@@ -261,12 +262,16 @@ class QBittorrentClient:
                     present.add(value)
         return present
 
-    def add(self, item: Item) -> AddResult:
+    def add(
+        self, item: Item, *, stopped: bool | None = None, stop_condition: str | None = None
+    ) -> AddResult:
+        """Send one torrent. ``stopped`` overrides the item's own paused option;
+        ``stop_condition`` is qBittorrent 5's ``MetadataReceived`` or ``FilesChecked``."""
         fields: list[tuple[str, str]] = []
         files: list[tuple[str, str, bytes]] = []
-        if item.kind == "file":
+        if item.data is not None:  # a .torrent file, or a .torrent link read in memory
             filename = (item.info_hash or "upload") + ".torrent"
-            files.append(("torrents", filename, item.data or b""))
+            files.append(("torrents", filename, item.data))
         else:
             fields.append(("urls", item.source))
         meta = item.meta
@@ -276,10 +281,13 @@ class QBittorrentClient:
             fields.append(("category", meta.category))
         if meta.tags:
             fields.append(("tags", ",".join(meta.tags)))
-        if meta.paused is not None:
-            flag = "true" if meta.paused else "false"
+        paused = meta.paused if stopped is None else stopped
+        if paused is not None:
+            flag = "true" if paused else "false"
             # WebAPI 2.11 (qBittorrent 5.0) renamed "paused" to "stopped".
             fields += [("stopped", flag), ("paused", flag)]
+        if stop_condition:
+            fields.append(("stopCondition", stop_condition))
         if item.rename:
             fields.append(("rename", item.rename))
 
@@ -287,6 +295,79 @@ class QBittorrentClient:
         status, text = self._request("POST", "torrents/add", body=body, content_type=content_type)
         self._raise_for_auth(status)
         return parse_add_response(status, text, item.kind)
+
+    # -- after adding: files, start, stop, remove ---------------------------------
+
+    def webapi(self) -> tuple[int, ...]:
+        if self._webapi is None:
+            self._webapi = version_tuple(self.webapi_version())
+        return self._webapi
+
+    def modern(self) -> bool:
+        """qBittorrent 5 (WebAPI 2.11+): start/stop instead of resume/pause, and stopCondition."""
+        return self.webapi() >= (2, 11)
+
+    def _post_form(self, endpoint: str, form: dict[str, str]) -> tuple[int, str]:
+        body = urllib.parse.urlencode(form).encode()
+        status, text = self._request(
+            "POST", endpoint, body=body, content_type="application/x-www-form-urlencoded"
+        )
+        self._raise_for_auth(status)
+        return status, text
+
+    def files(self, info_hash: str) -> list[dict]:
+        """The torrent's files as qBittorrent numbers them ([] until it has the metadata)."""
+        status, text = self._request("GET", "torrents/files", query={"hash": info_hash})
+        self._raise_for_auth(status)
+        if status != 200:
+            return []
+        try:
+            data = json.loads(text) if text.strip() else []
+        except json.JSONDecodeError:
+            return []
+        return [f for f in data if isinstance(f, dict)] if isinstance(data, list) else []
+
+    def set_file_priority(self, info_hash: str, indexes: list[int], priority: int) -> None:
+        """0 = do not download, 1 = normal."""
+        if not indexes:
+            return
+        ids = "|".join(str(i) for i in indexes)
+        status, text = self._post_form(
+            "torrents/filePrio", {"hash": info_hash, "id": ids, "priority": str(priority)}
+        )
+        if status == 409:
+            raise QBittorrentError("qBittorrent has not got this torrent's file list yet")
+        if status != 200:
+            raise QBittorrentError(f"qBittorrent refused the file choice (HTTP {status})")
+
+    def _each(self, endpoint: str, hashes: list[str], extra: dict[str, str] | None = None) -> None:
+        if not hashes:
+            return
+        form = {"hashes": "|".join(h.lower() for h in hashes), **(extra or {})}
+        status, _ = self._post_form(endpoint, form)
+        if status != 200:
+            raise QBittorrentError(f"qBittorrent answered HTTP {status} to {endpoint}")
+
+    def start(self, hashes: list[str]) -> None:
+        self._each("torrents/start" if self.modern() else "torrents/resume", hashes)
+
+    def stop(self, hashes: list[str]) -> None:
+        self._each("torrents/stop" if self.modern() else "torrents/pause", hashes)
+
+    def remove(self, hashes: list[str]) -> None:
+        """Remove torrents from qBittorrent. Their downloaded files always stay on disk."""
+        self._each("torrents/delete", hashes, {"deleteFiles": "false"})
+
+
+def version_tuple(text: str) -> tuple[int, ...]:
+    """'2.15.1' -> (2, 15, 1); anything unreadable counts as (0,)."""
+    parts = []
+    for piece in text.strip().lstrip("v").split("."):
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts) or (0,)
 
 
 REFUSED = {

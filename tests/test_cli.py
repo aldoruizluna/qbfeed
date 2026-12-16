@@ -118,10 +118,16 @@ class InputTest(CliTestCase):
     def test_nothing_found_exits_4_and_says_why(self):  # F15, F16
         code, _, err = self.run_cli("-n", stdin="just some words\n")
         self.assertEqual(code, 4)
-        self.assertIn("no torrents found in stdin, read as plain text. qbfeed looks for", err)
+        self.assertIn(
+            "no torrents or file links found in stdin, read as plain text. qbfeed looks for", err
+        )
         code, _, err = self.run_cli("-n", stdin="see https://example.org/download.php?id=4\n")
         self.assertEqual(code, 4)
-        self.assertIn("1 web link didn't look like a torrent; --any-url adds them", err)
+        self.assertIn(
+            "1 web link was neither a torrent nor a file; --any-file downloads them as files, "
+            "--any-url sends them to qBittorrent",
+            err,
+        )
 
     def test_nothing_found_in_json_is_still_one_object(self):  # F10
         code, out, _ = self.run_cli("-n", "--json", stdin="nothing here")
@@ -145,8 +151,8 @@ class InputTest(CliTestCase):
         code, out, _ = self.run_cli("--offline", "-", empty, stdin=text)
         self.assertEqual(code, 0)
         self.assertIn(
-            "Ignored: 1 duplicate; 1 web link that doesn't look like a torrent "
-            "(--any-url adds them); no torrents in empty.txt",
+            "Ignored: 1 duplicate; 1 web link that is neither a torrent nor a file "
+            "(--any-file downloads them); nothing to add in empty.txt",
             out,
         )
 
@@ -223,7 +229,12 @@ class ArgumentTest(CliTestCase):
     def test_help_is_plain_ascii_with_examples(self):  # F21, F29
         text = cli.build_parser().format_help()
         text.encode("ascii")
-        for needle in ("examples:", "qbfeed -", "xml (RSS/Atom)", "4    no torrents found"):
+        for needle in (
+            "examples:",
+            "qbfeed -",
+            "xml (RSS/Atom)",
+            "4    no torrents or file links found",
+        ):
             self.assertIn(needle, text)
 
     def test_output_survives_an_ascii_only_terminal(self):  # F29, F30
@@ -274,7 +285,7 @@ class SendTest(CliTestCase):
         self.assertIn("nothing is listening at 127.0.0.1:", lines[0])
         self.assertIn("then run: qbfeed --check --url", lines[1])
         self.assertNotIn("Errno", err)
-        self.assertIn("Nothing was sent: 2 torrents still to add.", out)
+        self.assertIn("Nothing was sent to qBittorrent: 2 torrents still to add.", out)
         self.assertNotIn("Summary", out)
 
     def test_unreachable_in_json_is_one_object(self):  # F10

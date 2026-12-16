@@ -20,9 +20,19 @@ DEFAULT_URL = "http://localhost:8080"
 DEFAULT_TIMEOUT = 15.0
 MAX_TIMEOUT = 3600.0
 
-TOP_KEYS = ("url", "username", "password", "password_command", "timeout", "defaults", "web")
+TOP_KEYS = (
+    "url",
+    "username",
+    "password",
+    "password_command",
+    "timeout",
+    "defaults",
+    "web",
+    "downloads",
+)
 DEFAULT_KEYS = ("category", "tags", "save_path", "paused")
 WEB_KEYS = ("password_hash",)
+DOWNLOAD_KEYS = ("dir",)
 
 
 class ConfigError(Exception):
@@ -56,6 +66,7 @@ class Settings:
     password_command: str | None = None
     password_from: str = ""
     web_password_hash: str | None = None
+    download_dir: Path = field(default_factory=lambda: Path.home() / "Downloads")
     _resolved: bool = field(default=False, repr=False)
 
     def password(self) -> str | None:
@@ -99,6 +110,7 @@ def load(
     url: str | None = None,
     username: str | None = None,
     timeout: float | None = None,
+    download_dir: str | None = None,
 ) -> Settings:
     """Resolve settings: CLI flag, then environment, then config file, then default."""
     if config_path is not None:
@@ -165,6 +177,15 @@ def load(
     if not isinstance(raw_web, dict):
         raise ConfigError(f"{name}: web must be a table, written [web]")
     settings.web_password_hash = _text(raw_web, "password_hash", f"{name} [web]")
+    raw_downloads = data.get("downloads", {})
+    if not isinstance(raw_downloads, dict):
+        raise ConfigError(f"{name}: downloads must be a table, written [downloads]")
+    file_dir = _text(raw_downloads, "dir", f"{name} [downloads]")
+    if download_dir is not None and not download_dir.strip():
+        raise ConfigError("--download-dir is empty")
+    chosen = download_dir or env.get("QBFEED_DOWNLOAD_DIR") or file_dir
+    if chosen:
+        settings.download_dir = Path(chosen).expanduser()
     return settings
 
 
@@ -220,7 +241,11 @@ def _unknown_keys(data: dict, name: str) -> list[str]:
     for key in data:
         if key not in TOP_KEYS:
             found.append(_unknown(key, TOP_KEYS, name))
-    for table, known in (("defaults", DEFAULT_KEYS), ("web", WEB_KEYS)):
+    for table, known in (
+        ("defaults", DEFAULT_KEYS),
+        ("web", WEB_KEYS),
+        ("downloads", DOWNLOAD_KEYS),
+    ):
         section = data.get(table)
         if isinstance(section, dict):
             for key in section:

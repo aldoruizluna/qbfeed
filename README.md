@@ -1,12 +1,16 @@
 # qbfeed
 
 Paste or pipe any block of text into `qbfeed` and it adds every torrent it finds to
-qBittorrent.
+qBittorrent, and downloads every link to an ordinary file itself.
 
 It reads JSON, JSON Lines, CSV/TSV, RSS/Atom, TOML, Markdown (including fenced code
-blocks), HTML and plain text. In that text it recognises magnet links, `.torrent` URLs,
+blocks), HTML, RTF and plain text. In that text it recognises magnet links, `.torrent` URLs,
 info hashes and local `.torrent` files, and sends them to qBittorrent's Web UI. When the
 input carries options (category, tags, save path, paused), qbfeed keeps them per item.
+Links to files (`.iso`, `.zip`, `.mp4`, `.pdf`, …) are saved into `~/Downloads`, or the
+folder you choose with `--download-dir`, with resume and a free-space check;
+`--any-file` also takes download addresses that have no file extension. See
+[Links to files](docs/GUIDE.md#10-links-to-files).
 
 ```console
 $ pbpaste | qbfeed --tags inbox
@@ -21,8 +25,10 @@ Summary: added 1 · queued 1 · exists 1
 Lines appear as each torrent is sent. Ctrl-C stops the run and still lists what was and
 wasn't sent. Add `-i` to see the list and answer `y` before anything is added.
 
-Prefer a window? `qbfeed web` opens the same thing in your browser (paste, tick, edit,
-add, watch progress, history), and `qbfeed tui` does it in the terminal.
+Prefer a window? `qbfeed web` opens the same thing in your browser: drop a file anywhere
+on the page or paste, see sizes and file lists before adding, tick in bulk, untick files
+inside a torrent (magnets too), add, then start, stop or remove what you added and look
+back at the history. `qbfeed tui` does the same in the terminal.
 
 It needs only the Python 3.11+ standard library. **Step-by-step guide: [docs/GUIDE.md](docs/GUIDE.md).**
 The product requirements are in [docs/PRD.md](docs/PRD.md).
@@ -118,17 +124,17 @@ qbfeed tui                 # the same desk in the terminal (needs the tui extra)
 Both show every torrent before anything is added, let you tick and edit each one (category
 from qBittorrent's list, tags, save path, paused, name), keep the selected size against
 free space in view, stamp each row as qBittorrent answers, follow the added torrents'
-progress, and keep a local history of batches. See [GUIDE §15–16](docs/GUIDE.md#15-the-browser-interface).
+progress, and keep a local history of batches. See [GUIDE §16–17](docs/GUIDE.md#16-the-browser-interface).
 
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | every torrent was added, queued or already there |
-| 1 | at least one torrent failed, or a `.torrent` file was invalid |
+| 0 | everything was added, saved, queued or already there |
+| 1 | at least one torrent or file failed, or a `.torrent` file was invalid |
 | 2 | usage or settings error |
 | 3 | qBittorrent unreachable, or login refused |
-| 4 | no torrents found in the input |
+| 4 | no torrents or file links found in the input |
 | 70 | internal error (please report it) |
 | 130 | interrupted with Ctrl-C |
 

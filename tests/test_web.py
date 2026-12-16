@@ -4,7 +4,9 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from qbfeed import config, history
@@ -14,6 +16,7 @@ from qbfeed.web import main as web_main
 from .fake_qbittorrent import FakeQBittorrent
 from .helpers import HASH_A, HASH_B, magnet, make_torrent
 from .test_client import free_port
+from .test_downloads import FileServer
 
 
 class WebTestCase(unittest.TestCase):
@@ -200,6 +203,79 @@ class FlowTest(WebTestCase):
         status, payload, _ = self.call("POST", "/api/find", {"text": "   "})
         self.assertEqual(status, 400)
         self.assertIn("paste some text", payload["error"]["message"])
+
+
+class DownloadFlowTest(WebTestCase):
+    """Direct file links go to qbfeed's own downloader, not to qBittorrent."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = FileServer()
+        self.addCleanup(self.files.close)
+        self.files.files["/clips/sample.mp4"] = {"body": b"\x00" * 4096}
+        self.folder = Path(self.tmp.name) / "downloads"
+        self.state.settings.download_dir = self.folder
+
+    def wait_for(self, job):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            rows = self.call("GET", "/api/watch")[1]["torrents"]
+            row = next(r for r in rows if r["hash"] == job)
+            if row["state"] not in ("queued", "downloading"):
+                return row
+            time.sleep(0.05)
+        self.fail(f"{job} never finished")
+
+    def test_file_links_are_downloaded_watched_and_recorded(self):
+        text = f"{magnet(HASH_A, 'Big+Buck+Bunny')}\n{self.files.url}/clips/sample.mp4\n"
+        status, batch, _ = self.call("POST", "/api/find", {"text": text, "files": []})
+        self.assertEqual(status, 200, batch)
+        rows = {r["display_name"]: r for r in batch["items"]}
+        clip = rows["sample.mp4"]
+        self.assertEqual((clip["kind"], clip["status"]), ("download", "would_add"))
+
+        status, status_info, _ = self.call("GET", "/api/status")
+        self.assertEqual(status_info["downloads"]["dir"], config.short_path(self.folder))
+
+        status, queued, _ = self.call(
+            "POST", "/api/add", {"batch": batch["batch"], "id": clip["id"]}
+        )
+        self.assertEqual((status, queued["status"]), (200, "queued"))
+        self.assertEqual(self.fake.state.adds, [])  # qBittorrent never saw the file link
+
+        # Closing the batch while the file is still on its way writes no history yet.
+        status, done, _ = self.call(
+            "POST",
+            "/api/finish",
+            {"batch": batch["batch"], "not_sent": [rows["Big Buck Bunny"]["id"]]},
+        )
+        row = self.wait_for(queued["job"])
+        self.assertEqual((row["kind"], row["state"]), ("download", "saved"))
+        self.assertEqual(row["detail"], "")  # the name is already on the row
+        self.assertEqual((self.folder / "sample.mp4").read_bytes(), b"\x00" * 4096)
+
+        deadline = time.monotonic() + 5
+        while not history.load() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        saved = history.load()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(sorted(r["status"] for r in saved[0]["results"]), ["not_sent", "saved"])
+        # Either the file was still running (written later) or it had already finished.
+        self.assertIn((done["recorded"], done["waiting_for"]), [(0, 1), (2, 0)])
+
+    def test_a_stopped_download_says_how_to_resume(self):
+        self.files.files["/big.iso"] = {"body": b"\x01" * (8 * 1024 * 1024)}
+        text = f"{self.files.url}/big.iso\n"
+        batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]
+        item = batch["items"][0]
+        queued = self.call("POST", "/api/add", {"batch": batch["batch"], "id": item["id"]})[1]
+        self.assertEqual(
+            self.call("POST", "/api/download/stop", {"job": queued["job"]})[1], {"ok": True}
+        )
+        row = self.wait_for(queued["job"])
+        self.assertIn(row["state"], ("not_sent", "saved"))  # a fast machine may finish first
+        if row["state"] == "not_sent":
+            self.assertIn("adding it again resumes it", row["detail"])
 
 
 class LanTest(WebTestCase):

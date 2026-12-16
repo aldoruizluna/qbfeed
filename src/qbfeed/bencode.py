@@ -18,6 +18,8 @@ class TorrentInfo:
     info_hash: str | None
     name: str | None
     size: int | None = None
+    # (path inside the torrent, size) per file, in qBittorrent's order; padding files left out
+    files: tuple[tuple[str, int], ...] = ()
 
 
 def _decode(data: bytes, i: int, depth: int) -> tuple[object, int]:
@@ -86,7 +88,50 @@ def torrent_info(data: bytes) -> TorrentInfo:
     info_hash = None
     if b"pieces" in info:
         info_hash = hashlib.sha1(data[info_span[0] : info_span[1]]).hexdigest()
-    return TorrentInfo(info_hash=info_hash, name=name, size=_total_size(info))
+    return TorrentInfo(
+        info_hash=info_hash, name=name, size=_total_size(info), files=_files(info, name)
+    )
+
+
+def _text(value: object) -> str:
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else ""
+
+
+def _files(info: dict, name: str | None) -> tuple[tuple[str, int], ...]:
+    """Each file's path inside the torrent and its size.
+
+    A single-file torrent is its own name. A v1 multi-file torrent lists ``files`` in the
+    order qBittorrent numbers them; BEP 47 padding files are skipped, as qBittorrent hides
+    them. A pure v2 torrent's file tree is walked in key order.
+    """
+    if isinstance(info.get(b"length"), int):
+        return ((name or "file", info[b"length"]),)
+    files = info.get(b"files")
+    if isinstance(files, list):
+        found = []
+        for entry in files:
+            if not isinstance(entry, dict) or b"p" in (entry.get(b"attr") or b""):
+                continue
+            parts = entry.get(b"path.utf-8") or entry.get(b"path")
+            length = entry.get(b"length")
+            if isinstance(parts, list) and isinstance(length, int):
+                found.append(("/".join(_text(p) for p in parts), length))
+        return tuple(found)
+    found = []
+
+    def walk(node: object, path: list[str]) -> None:
+        if not isinstance(node, dict):
+            return
+        leaf = node.get(b"")
+        if isinstance(leaf, dict):
+            length = leaf.get(b"length")
+            found.append(("/".join(path), length if isinstance(length, int) else 0))
+            return
+        for key in sorted(node):
+            walk(node[key], [*path, _text(key)])
+
+    walk(info.get(b"file tree"), [])
+    return tuple(found)
 
 
 def _total_size(info: dict) -> int | None:
@@ -95,7 +140,11 @@ def _total_size(info: dict) -> int | None:
         return info[b"length"]
     files = info.get(b"files")
     if isinstance(files, list):
-        lengths = [f.get(b"length") for f in files if isinstance(f, dict)]
+        lengths = [
+            f.get(b"length")
+            for f in files
+            if isinstance(f, dict) and b"p" not in (f.get(b"attr") or b"")  # BEP 47 padding
+        ]
         return sum(n for n in lengths if isinstance(n, int)) or None
 
     def tree(node: object) -> int:

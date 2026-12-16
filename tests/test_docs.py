@@ -21,7 +21,7 @@ class DocsTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"COLUMNS": "100"}):
             actual = build_parser().format_help().rstrip()
         self.assertEqual(
-            quoted.group(1).rstrip(), actual, "regenerate GUIDE §14 from qbfeed --help"
+            quoted.group(1).rstrip(), actual, "regenerate GUIDE §15 from qbfeed --help"
         )
 
     def test_exit_codes_agree_everywhere(self):

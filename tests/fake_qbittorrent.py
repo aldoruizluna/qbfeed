@@ -15,6 +15,11 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from qbfeed.bencode import torrent_info
+
+# What a magnet turns out to hold once its metadata arrives: (path under its name, size)
+MAGNET_FILES = (("video.mkv", 880_000_000), ("sample.mkv", 4_900_000), ("subs/en.srt", 51_000))
+
 
 @dataclass
 class AddCall:
@@ -40,6 +45,24 @@ class FakeState:
     # hash -> torrent fields as torrents/info reports them; added magnets land here too
     torrents: dict[str, dict] = field(default_factory=dict)
     add_delay: float = 0.0  # seconds each torrents/add takes, to test stopping mid-batch
+    webapi: str | None = None  # overrides the version the style implies
+    # hash -> files as torrents/files reports them ([] while a magnet fetches its metadata)
+    files: dict[str, list[dict]] = field(default_factory=dict)
+    metadata_delay: float = 0.0  # seconds before a magnet's file list arrives
+    pending_metadata: dict[str, float] = field(default_factory=dict)  # hash -> when it arrives
+    actions: list[tuple[str, str]] = field(default_factory=list)  # (endpoint, hashes)
+
+    def magnet_files(self, info_hash: str) -> list[dict]:
+        """A magnet's files once its metadata has 'arrived' (immediately with no delay)."""
+        due = self.pending_metadata.get(info_hash)
+        if due is not None:
+            if time.time() < due:
+                return []
+            del self.pending_metadata[info_hash]
+            torrent = self.torrents.get(info_hash)
+            if torrent is not None and torrent.get("state") == "metaDL":
+                torrent["state"] = "stoppedDL"  # stopCondition=MetadataReceived
+        return self.files.get(info_hash, [])
 
     def torrent(self, info_hash: str) -> dict:
         return self.torrents.get(info_hash) or {
@@ -92,7 +115,13 @@ class FakeQBittorrent:
                 if url.path == "/api/v2/app/version":
                     return self._send(200, "v5.0.4")
                 if url.path == "/api/v2/app/webapiVersion":
-                    return self._send(200, "2.14.0" if state.style == "json" else "2.11.2")
+                    default = "2.14.0" if state.style == "json" else "2.11.2"
+                    return self._send(200, state.webapi or default)
+                if url.path == "/api/v2/torrents/files":
+                    info_hash = parse_qs(url.query).get("hash", [""])[0].lower()
+                    if info_hash not in state.torrents and info_hash not in state.files:
+                        return self._send(404, "Not Found")
+                    return self._send(200, json.dumps(state.magnet_files(info_hash)))
                 if url.path == "/api/v2/torrents/info":
                     query = parse_qs(url.query)
                     known = set(state.existing) | set(state.torrents)
@@ -138,6 +167,37 @@ class FakeQBittorrent:
                     return self._send(403, "Forbidden")
                 if path == "/api/v2/torrents/add":
                     return self._add(body)
+                form = {k: v[0] for k, v in parse_qs(body.decode()).items()}
+                if path == "/api/v2/torrents/filePrio":
+                    info_hash = form.get("hash", "").lower()
+                    files = state.magnet_files(info_hash)
+                    if info_hash not in state.torrents:
+                        return self._send(404, "Not Found")
+                    if not files:
+                        return self._send(409, "Conflict")
+                    ids = {int(i) for i in form.get("id", "").split("|") if i}
+                    for entry in files:
+                        if entry["index"] in ids:
+                            entry["priority"] = int(form.get("priority", "1"))
+                    state.actions.append(("filePrio", form.get("id", "")))
+                    return self._send(200)
+                verbs = {
+                    "/api/v2/torrents/start": "downloading",
+                    "/api/v2/torrents/resume": "downloading",
+                    "/api/v2/torrents/stop": "stoppedDL",
+                    "/api/v2/torrents/pause": "pausedDL",
+                }
+                if path in verbs or path == "/api/v2/torrents/delete":
+                    hashes = [h for h in form.get("hashes", "").lower().split("|") if h]
+                    state.actions.append((path.rsplit("/", 1)[1], "|".join(hashes)))
+                    for info_hash in hashes:
+                        if path == "/api/v2/torrents/delete":
+                            state.torrents.pop(info_hash, None)
+                            state.files.pop(info_hash, None)
+                            state.existing.discard(info_hash)
+                        elif info_hash in state.torrents:
+                            state.torrents[info_hash]["state"] = verbs[path]
+                    return self._send(200)
                 return self._send(404, "Not Found")
 
             def _add(self, body: bytes) -> None:
@@ -157,23 +217,51 @@ class FakeQBittorrent:
                 if state.add_delay:
                     time.sleep(state.add_delay)
                 urls = fields.get("urls", "")
-                if "btih:" in urls and "reject" not in urls:
-                    info_hash = urls.split("btih:")[1][:40].lower()
-                    query = urls.split("?", 1)[1] if "?" in urls else ""
+                stopped = fields.get("stopped") == "true"
+
+                def register(info_hash: str, name: str, size: int, files: list) -> None:
+                    waiting = fields.get("stopCondition") == "MetadataReceived"
                     state.torrents[info_hash] = {
                         "hash": info_hash,
                         "infohash_v1": info_hash,
-                        "name": parse_qs(query).get("dn", [info_hash])[0],
-                        "size": 885_000_000,
+                        "name": name,
+                        "size": size,
                         "progress": 0.0,
                         "dlspeed": 0,
                         "upspeed": 0,
                         "eta": 8640000,
-                        "state": "stoppedDL" if fields.get("stopped") == "true" else "downloading",
+                        "state": "metaDL"
+                        if waiting
+                        else ("stoppedDL" if stopped else "downloading"),
                         "category": fields.get("category", ""),
                         "tags": fields.get("tags", ""),
                         "added_on": int(time.time()),
                     }
+                    state.files[info_hash] = [
+                        {"index": n, "name": path, "size": length, "priority": 1, "progress": 0}
+                        for n, (path, length) in enumerate(files)
+                    ]
+                    if waiting:
+                        state.pending_metadata[info_hash] = time.time() + state.metadata_delay
+
+                if "btih:" in urls and "reject" not in urls:
+                    info_hash = urls.split("btih:")[1][:40].lower()
+                    query = urls.split("?", 1)[1] if "?" in urls else ""
+                    name = parse_qs(query).get("dn", [info_hash])[0]
+                    inside = [(f"{name}/{path}", size) for path, size in MAGNET_FILES]
+                    register(info_hash, name, 885_000_000, inside)
+                for _, data in files:
+                    try:
+                        info = torrent_info(data)
+                    except ValueError:
+                        continue
+                    if info.info_hash:
+                        single = len(info.files) == 1 and info.files[0][0] == info.name
+                        listed = [
+                            (path if single else f"{info.name}/{path}", size)
+                            for path, size in info.files
+                        ]
+                        register(info.info_hash, info.name or "", info.size or 0, listed)
                 bad_file = any(not data.startswith(b"d") for _, data in files)
                 rejected = "reject" in fields.get("urls", "")
                 if bad_file:

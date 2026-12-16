@@ -8,21 +8,26 @@ from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass, field
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
-from . import config
+from . import config, rtf
 from .bencode import is_torrent, torrent_info
 from .client import AddResult, AuthFailed, ConnectionFailed, QBittorrentClient, QBittorrentError
 from .extract import FORMAT_NAMES, FormatError, Options, dedupe, extract
 from .models import Item, Meta
 
+TORRENT_LINK_LIMIT = 16 * 1024 * 1024  # a .torrent read in memory is never larger than this
+
 MAX_INPUT = 16 * 1024 * 1024
 
 # One word per state, shared by every surface and by --json.
-STATES = ("added", "queued", "exists", "failed", "invalid", "not_sent", "would_add")
+STATES = ("added", "saved", "queued", "exists", "failed", "invalid", "not_sent", "would_add")
 LABELS = {
     "added": "added",
+    "saved": "saved",
     "queued": "queued",
     "exists": "exists",
     "failed": "failed",
@@ -45,6 +50,7 @@ class Source:
     data: bytes | None = None
     path: str | None = None  # where a .torrent file lives, for the added item
     base_dir: str | None = None  # .torrent paths in the text resolve here; None reads none
+    wrapper: str | None = None  # the document the text came out of, e.g. "RTF"
 
 
 def source_from_bytes(
@@ -55,7 +61,38 @@ def source_from_bytes(
         raise InputError(f"{label} is larger than 16 MiB")
     if label.lower().endswith(".torrent") or is_torrent(data):
         return Source(label, data=data, path=path or label)
-    return Source(label, text=data.decode("utf-8-sig", errors="replace"), base_dir=base_dir)
+    if rtf.looks_like_rtf(data):
+        return Source(label, text=rtf.to_text(data), base_dir=base_dir, wrapper="RTF")
+    kind = binary_kind(data)
+    if kind:
+        name = os.path.basename(label)
+        raise InputError(
+            f"{name} is {kind}, not text; qbfeed reads text files (.txt, .json, .csv, .rtf, "
+            "Markdown, HTML…) and .torrent files. Copy its text and paste it instead"
+        )
+    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    return Source(label, text=data.decode(encoding, errors="replace"), base_dir=base_dir)
+
+
+_BINARY_SIGNATURES = (
+    (b"%PDF-", "a PDF"),
+    (b"PK\x03\x04", "a Word, Pages or zip file"),
+    (b"\xd0\xcf\x11\xe0", "an old Word or Excel file"),
+    (b"\x89PNG", "an image"),
+    (b"\xff\xd8\xff", "an image"),
+    (b"GIF8", "an image"),
+)
+
+
+def binary_kind(data: bytes) -> str | None:
+    """What a file that can't be read as text is, in words; None for text."""
+    for signature, kind in _BINARY_SIGNATURES:
+        if data.startswith(signature):
+            return kind
+    head = data[:8192]
+    if b"\x00" in head and not head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "a binary file"
+    return None
 
 
 def torrent_reason(exc: ValueError) -> str:
@@ -84,6 +121,7 @@ class Found:
     labels: list[str] = field(default_factory=list)
     duplicates: int = 0
     web_links: int = 0
+    ignored_links: list[str] = field(default_factory=list)  # the skipped web links (first 200)
     bad_magnets: int = 0
     empty_inputs: list[str] = field(default_factory=list)
     blank: bool = False  # every text input was empty
@@ -100,7 +138,12 @@ def flavor_name(flavor: str) -> str:
 
 
 def find(
-    sources: list[Source], fmt: str = "auto", any_url: bool = False, defaults: Meta | None = None
+    sources: list[Source],
+    fmt: str = "auto",
+    any_url: bool = False,
+    defaults: Meta | None = None,
+    downloads: bool = True,
+    any_file: bool = False,
 ) -> Found:
     """Read every source and return the torrents found, de-duplicated, with defaults applied."""
     found = Found()
@@ -136,7 +179,11 @@ def find(
     for source in texts:
         found.labels.append(source.label)
         options = Options(
-            any_url=any_url, base_dir=source.base_dir or "", read_paths=bool(source.base_dir)
+            any_url=any_url,
+            base_dir=source.base_dir or "",
+            read_paths=bool(source.base_dir),
+            downloads=downloads,
+            any_file=any_file,
         )
         try:
             result = extract(source.text or "", fmt, options)
@@ -147,6 +194,7 @@ def find(
         items += result.items
         found.warnings += [f"{source.label}: {w}" for w in result.warnings]
         found.web_links += result.skipped_links
+        found.ignored_links = (found.ignored_links + result.skipped_urls)[:200]
         found.bad_magnets += result.bad_magnets
         found.duplicates += result.duplicates
         if not result.items:
@@ -154,8 +202,11 @@ def find(
             continue
         if result.format not in found.formats:
             found.formats.append(result.format)
-        if flavor_name(result.flavor) not in found.flavors:
-            found.flavors.append(flavor_name(result.flavor))
+        flavor = flavor_name(result.flavor)
+        if source.wrapper:
+            flavor = f"{source.wrapper} ({flavor})"
+        if flavor not in found.flavors:
+            found.flavors.append(flavor)
     found.blank = (
         bool(texts)
         and not any(s.data is not None for s in sources)
@@ -216,7 +267,11 @@ class Session:
     def add(self, item: Item) -> AddResult:
         """Add one torrent. A refusal of a torrent qBittorrent already has reads as exists."""
         self.login()
-        result = self.client.add(item)
+        return self._settle(item, self.client.add(item))
+
+    def _settle(self, item: Item, result: AddResult) -> AddResult:
+        """A refusal of a torrent qBittorrent already has reads as exists; a refused link
+        names its host."""
         if result.status == "failed" and item.info_hash:
             try:
                 if self.client.existing_hashes([item.info_hash]):
@@ -254,6 +309,181 @@ class Session:
         recent = self.client.torrents(sort="added_on", reverse=True, limit=limit)
         return [t for t in recent if float(t.get("added_on") or 0) >= since - 2]
 
+    # -- choosing files, and the torrents qbfeed added --------------------------
+
+    def modern(self) -> bool:
+        self.login()
+        return self.client.modern()
+
+    def add_choosing(self, item: Item, skip: set[str]) -> AddResult:
+        """Add a torrent whose files are known, leaving out the paths in ``skip``.
+
+        It goes in stopped, the left-out files are set to "do not download", and then it
+        starts, unless it was meant to stay stopped.
+        """
+        if not skip or not item.info_hash:
+            return self.add(item)
+        self.login()
+        result = self._settle(item, self.client.add(item, stopped=True))
+        if result.status != "added":
+            return result
+        try:
+            self.apply_choice(item.info_hash, skip, start=not item.meta.paused, known=item.files)
+        except QBittorrentError as exc:
+            return AddResult("added", f"added with every file: {exc}")
+        kept = len(item.files) - len(skip)
+        return AddResult("added", f"{kept} of {len(item.files)} files")
+
+    def hold_for_files(self, item: Item) -> AddResult:
+        """Add a magnet that qBittorrent stops as soon as its file list arrives (version 5+)."""
+        self.login()
+        if not self.client.modern():
+            raise QBittorrentError(
+                "choosing a magnet's files before it starts needs qBittorrent 5 or later",
+                short="needs qBittorrent 5",
+            )
+        return self._settle(
+            item, self.client.add(item, stopped=False, stop_condition="MetadataReceived")
+        )
+
+    def torrent_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """(path, size) per file in qBittorrent's order; [] until it has the file list."""
+        self.login()
+        files = sorted(self.client.files(info_hash), key=lambda f: int(f.get("index") or 0))
+        return [(str(f.get("name") or ""), int(f.get("size") or 0)) for f in files]
+
+    def apply_choice(
+        self,
+        info_hash: str,
+        skip: set[str],
+        *,
+        start: bool,
+        known: tuple[tuple[str, int], ...] = (),
+        wait: float = 15.0,
+    ) -> None:
+        """Set the files in ``skip`` to "do not download", then start the torrent if asked.
+
+        ``known`` is the file list read from the .torrent itself: positions are matched to
+        qBittorrent's numbering when the sizes agree, else names are compared.
+        """
+        self.login()
+        deadline = time.monotonic() + wait
+        files = self.client.files(info_hash)
+        while not files and time.monotonic() < deadline:
+            time.sleep(0.3)
+            files = self.client.files(info_hash)
+        if not files:
+            raise QBittorrentError("qBittorrent has not got this torrent's file list yet")
+        files.sort(key=lambda f: int(f.get("index") or 0))
+        same = len(known) == len(files) and all(
+            size == int(f.get("size") or 0) for (_, size), f in zip(known, files, strict=True)
+        )
+        if same:
+            indexes = [
+                int(f["index"]) for (path, _), f in zip(known, files, strict=True) if path in skip
+            ]
+        else:
+            indexes = [
+                int(f["index"])
+                for f in files
+                if str(f.get("name")) in skip
+                or any(str(f.get("name")).endswith("/" + path) for path in skip)
+            ]
+        self.client.set_file_priority(info_hash, indexes, 0)
+        if start:
+            self.client.start([info_hash])
+
+    def start(self, hashes: list[str]) -> None:
+        self.login()
+        self.client.start(hashes)
+
+    def stop(self, hashes: list[str]) -> None:
+        self.login()
+        self.client.stop(hashes)
+
+    def remove(self, hashes: list[str]) -> None:
+        """Remove from qBittorrent; the downloaded files stay on disk."""
+        self.login()
+        self.client.remove(hashes)
+
+
+def probe(item: Item, timeout: float = 8.0) -> Item:
+    """Learn what a link holds without saving anything.
+
+    A .torrent link is read in memory: its hash, name, size and files, and the bytes are
+    kept so qBittorrent is sent the same torrent. A link to a file is asked for its size.
+    Anything that cannot be read leaves the item as it was: qBittorrent then fetches the
+    .torrent link itself, as before.
+    """
+    if item.kind == "url" and item.data is None:
+        return _read_torrent_link(item, timeout)
+    if item.kind == "download" and item.size is None:
+        return _ask_size(item, timeout)
+    return item
+
+
+def _open(url: str, timeout: float, method: str = "GET", headers: dict | None = None):
+    from . import __version__
+
+    request = urllib.request.Request(
+        url, method=method, headers={"User-Agent": f"qbfeed/{__version__}", **(headers or {})}
+    )
+    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 - http(s) links only
+
+
+def _read_torrent_link(item: Item, timeout: float) -> Item:
+    if urlsplit(item.source).scheme.lower() not in ("http", "https"):
+        return item
+    try:
+        with _open(item.source, timeout) as response:
+            if "text/html" in (response.headers.get("Content-Type") or "").lower():
+                return item
+            data = response.read(TORRENT_LINK_LIMIT + 1)
+    except (urllib.error.URLError, OSError, ValueError):
+        return item
+    if len(data) > TORRENT_LINK_LIMIT:
+        return item
+    try:
+        info = torrent_info(data)
+    except ValueError:
+        return item
+    return replace(
+        item,
+        data=data,
+        info_hash=info.info_hash or item.info_hash,
+        name=item.name or info.name,
+        size=info.size or item.size,
+        files=info.files,
+    )
+
+
+def _ask_size(item: Item, timeout: float) -> Item:
+    from .downloads import name_from_headers
+
+    if urlsplit(item.source).scheme.lower() not in ("http", "https"):
+        return item
+    size = None
+    headers = None
+    try:
+        with _open(item.source, timeout, "HEAD") as response:
+            headers = response.headers
+            length = headers.get("Content-Length")
+            size = int(length) if length and length.isdigit() else None
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (405, 501):
+            return item
+        try:  # no HEAD here: ask for the first byte and read the full size from the range
+            with _open(item.source, timeout, headers={"Range": "bytes=0-0"}) as response:
+                headers = response.headers
+                _, _, total = (headers.get("Content-Range") or "").rpartition("/")
+                size = int(total) if total.isdigit() else None
+        except (urllib.error.URLError, OSError, ValueError):
+            return item
+    except (urllib.error.URLError, OSError, ValueError):
+        return item
+    name = name_from_headers(headers) if headers is not None else None
+    return replace(item, size=size or item.size, name=item.name or name)
+
 
 def check_existing(session: Session, items: list[Item]) -> tuple[set[str], QBittorrentError | None]:
     """For a preview: which torrents qBittorrent already has, or why it could not say."""
@@ -283,5 +513,11 @@ __all__ = [
     "Source",
     "check_existing",
     "find",
+    "probe",
     "source_from_bytes",
 ]
+
+
+def split(items: list[Item]) -> tuple[list[Item], list[Item]]:
+    """(torrents for qBittorrent, files qbfeed downloads itself)."""
+    return [i for i in items if i.kind != "download"], [i for i in items if i.kind == "download"]

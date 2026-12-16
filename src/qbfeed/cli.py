@@ -15,6 +15,7 @@ from typing import NoReturn, TextIO
 
 from . import __version__, config
 from .client import AuthFailed, ConnectionFailed, QBittorrentError
+from .downloads import download, short_home
 from .engine import (
     LABELS,
     STATES,
@@ -25,6 +26,7 @@ from .engine import (
     check_existing,
     find,
     source_from_bytes,
+    split,
 )
 from .extract import FORMATS
 from .models import Item, Meta, format_size
@@ -36,6 +38,7 @@ ISSUES = "https://github.com/aldoruizluna/qbfeed/issues"
 PREVIEW_TIMEOUT = 3.0  # a preview should not wait long for a qBittorrent that is off
 COLORS = {
     "added": "32",
+    "saved": "32",
     "queued": "36",
     "exists": "2",
     "failed": "1;31",
@@ -48,12 +51,15 @@ CHECK_CONFLICTS = (
     ("dry_run", "-n"),
     ("confirm", "-i"),
     ("any_url", "--any-url"),
+    ("any_file", "--any-file"),
     ("no_dedupe", "--no-dedupe"),
     ("quiet", "-q"),
     ("category", "--category"),
     ("tags", "--tags"),
     ("save_path", "--save-path"),
     ("paused", "--paused"),
+    ("download_dir", "--download-dir"),
+    ("no_downloads", "--no-downloads"),
 )
 
 
@@ -73,7 +79,8 @@ class Result:
 DESCRIPTION = """\
 Find magnet links, .torrent links, info hashes and .torrent files in any text
 (JSON, CSV, RSS, Markdown, HTML, chat messages, plain text) and add them to
-qBittorrent through its Web UI. Also: 'qbfeed web' (browser) and 'qbfeed tui'."""
+qBittorrent through its Web UI. Links to files (.iso, .zip, .mp4, .pdf, ...) are
+downloaded by qbfeed itself. Also: 'qbfeed web' (browser) and 'qbfeed tui'."""
 
 EPILOG = f"""\
 examples:
@@ -82,6 +89,7 @@ examples:
   qbfeed -                             paste or type, then press Ctrl-D
   qbfeed results.json --category linux --paused
   qbfeed ~/Downloads/*.torrent
+  qbfeed links.txt --download-dir ~/isos
   qbfeed --check                       test the connection
   qbfeed web                           open the browser interface
   qbfeed tui                           open the terminal interface
@@ -91,11 +99,11 @@ password:
   (never as a flag)
 
 exit codes:
-  0    every torrent was added, queued or already there
-  1    at least one torrent failed, or a .torrent file was invalid
+  0    everything was added, saved, queued or already there
+  1    at least one torrent or file failed, or a .torrent file was invalid
   2    usage or settings error
   3    qBittorrent could not be reached, or refused the login
-  4    no torrents found in the input
+  4    no torrents or file links found in the input
   70   internal error (please report it)
   130  interrupted (Ctrl-C)
 
@@ -169,6 +177,21 @@ def build_parser() -> Parser:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="add torrents stopped (--no-paused overrides the config)",
+    )
+
+    files = parser.add_argument_group("direct downloads (links to files, saved by qbfeed)")
+    files.add_argument(
+        "--download-dir",
+        metavar="DIR",
+        help="where files are saved (env QBFEED_DOWNLOAD_DIR; default ~/Downloads)",
+    )
+    files.add_argument(
+        "--no-downloads", action="store_true", help="only torrents: skip direct file links"
+    )
+    files.add_argument(
+        "--any-file",
+        action="store_true",
+        help="also download links without a file extension (web pages are refused)",
     )
 
     flow = parser.add_argument_group("preview and confirm")
@@ -246,6 +269,8 @@ def error_object(kind: str, lines: list[str]) -> dict:
 
 
 def option_parts(item: Item) -> list[str]:
+    if item.kind == "download":
+        return []  # category, tags, save path and paused are qBittorrent's
     meta, parts = item.meta, []
     if meta.category:
         parts.append(f"category={meta.category}")
@@ -275,6 +300,7 @@ class Report:
     checked: bool | None = None
     check_error: dict | None = None
     shared: list[str] = field(default_factory=list)
+    download_dir: object = None  # a Path, shown in the header when files will be saved
     headed: bool = False
     interrupted: bool = False
     error: dict | None = None
@@ -295,22 +321,23 @@ class Report:
         if self.headed:
             return
         self.headed = True
-        every = [option_parts(i) for i in items]
+        every = [option_parts(i) for i in items if i.kind != "download"]
         self.shared = [p for p in every[0] if all(p in parts for parts in every)] if every else []
         if self.as_json or self.quiet:
             return
-        count = len(items)
-        noun = "torrent" if count == 1 else "torrents"
         read_as = ", ".join(self.found.flavors) or "plain text"
+        what = count_phrase(items)
         line = (
-            f"Found {count} {noun}, read as {read_as}"
-            if count
-            else (f"Found nothing to add, read as {read_as}")
+            f"Found {what}, read as {read_as}"
+            if what
+            else f"Found nothing to add, read as {read_as}"
         )
         if self.checked:
             line += " · checked against qBittorrent"
         if self.shared:
             line += " · " + " ".join(self.shared)
+        if any(i.kind == "download" for i in items) and self.download_dir:
+            line += f" · files to {short_home(self.download_dir)}"
         self.say(line)
 
     def line(self, result: Result) -> None:
@@ -350,14 +377,14 @@ class Report:
             parts.append(f"{duplicates} duplicate{'s' if duplicates != 1 else ''}")
         if links:
             what = (
-                "web link that doesn't look like a torrent"
+                "web link that is neither a torrent nor a file"
                 if links == 1
-                else "web links that don't look like torrents"
+                else "web links that are neither torrents nor files"
             )
-            parts.append(f"{links} {what} (--any-url adds them)")
+            parts.append(f"{links} {what} (--any-file downloads them)")
         empty = [os.path.basename(label) for label in self.found.empty_inputs]
         if empty and len(empty) < len(self.found.labels):
-            parts.append("no torrents in " + ", ".join(empty))
+            parts.append("nothing to add in " + ", ".join(empty))
         return "; ".join(parts)
 
     def payload(self) -> dict:
@@ -390,6 +417,7 @@ class Report:
                 "web_links": self.found.web_links,
                 "empty_inputs": self.found.empty_inputs,
             },
+            "download_dir": str(self.download_dir) if self.download_dir else None,
             "interrupted": self.interrupted,
             "warnings": self.warnings,
             "error": self.error,
@@ -421,6 +449,44 @@ class Report:
             self.finish()
         for number, text in enumerate(lines):
             self.say(f"qbfeed: {text}" if number == 0 else f"        {text}", self.err)
+
+
+def count_phrase(items: list[Item]) -> str:
+    """'3 torrents', '2 files', '3 torrents and 2 files' or ''."""
+    torrents, files = split(items)
+    parts = []
+    if torrents:
+        parts.append(f"{len(torrents)} torrent{'s' if len(torrents) != 1 else ''}")
+    if files:
+        parts.append(f"{len(files)} file{'s' if len(files) != 1 else ''}")
+    return " and ".join(parts)
+
+
+def progress_line(report: Report, name: str) -> object:
+    """A callback that redraws one progress line on a terminal; None elsewhere."""
+    if not report.width or report.quiet or report.as_json:
+        return None
+    room = max(16, report.width - 48)
+    shown = name if len(name) <= room else name[: room - 1] + "…"
+
+    def draw(received: int, total: int | None) -> None:
+        amount = format_size(received) or "0 B"
+        if total:
+            share = received * 100 // total
+            text = f"  downloading {shown}  {share}% · {amount} of {format_size(total)}"
+        else:
+            text = f"  downloading {shown}  {amount}"
+        report.out.write(
+            "\r" + safe_text(text, report.out)[: report.width - 1].ljust(report.width - 1)
+        )
+        report.out.flush()
+
+    return draw
+
+
+def clear_progress(report: Report) -> None:
+    if report.width and not report.quiet and not report.as_json:
+        report.out.write("\r" + " " * (report.width - 1) + "\r")
 
 
 def error_kind(exc: BaseException) -> str:
@@ -579,63 +645,81 @@ def run_check(settings: config.Settings, report: Report) -> int:
     return EXIT_OK
 
 
-def send(
+def deliver(
     items: list[Item],
     session: Session,
+    settings: config.Settings,
     report: Report,
     dedupe_remote: bool,
     before: list[Result],
     connected: bool = False,
 ) -> int:
-    """Add ``items``, printing each result as it arrives. ``before`` are invalid inputs."""
-    listed = items
-    existing: set[str] = set()
-    try:
-        if not connected:
-            session.connect()  # one clear error if qBittorrent is off, before anything is sent
-        if dedupe_remote:
-            existing = session.existing(items)
-    except QBittorrentError as exc:
-        if isinstance(exc, (AuthFailed, ConnectionFailed)):
-            report.header(listed)
-            for result in before:
-                report.line(result)
-            report.carry([Result(item, "not_sent") for item in items])
-            if not report.as_json:
-                noun = "torrent" if len(items) == 1 else "torrents"
-                report.say(f"Nothing was sent: {len(items)} {noun} still to add.")
-            report.fail(error_kind(exc), exc.lines(), summary=False)
-            return EXIT_CONNECTION
-        report.warn(f"could not ask qBittorrent which torrents it already has ({exc.short})")
+    """Send torrents to qBittorrent, then download files, printing each result as it lands.
 
-    report.header(listed)
+    ``before`` are invalid inputs, reported first. A qBittorrent that can't be reached stops
+    the torrents, not the downloads; its error is printed last.
+    """
+    torrents, files = split(items)
+    report.header(items)
     for result in before:
         report.line(result)
+    problem: QBittorrentError | None = None
+    existing: set[str] = set()
+    if torrents:
+        try:
+            if not connected:
+                session.connect()  # one clear error before anything is sent
+            if dedupe_remote:
+                existing = session.existing(torrents)
+        except (AuthFailed, ConnectionFailed) as exc:
+            problem = exc
+        except QBittorrentError as exc:
+            report.warn(f"could not ask qBittorrent which torrents it already has ({exc.short})")
+    pending: list[Item] = [] if problem else list(torrents)
+    if problem:
+        report.carry([Result(t, "not_sent") for t in torrents])
+        if not report.as_json:
+            noun = "torrent" if len(torrents) == 1 else "torrents"
+            report.say(f"Nothing was sent to qBittorrent: {len(torrents)} {noun} still to add.")
+    queue = pending + files
     done = 0
     try:
-        for item in items:
-            if item.info_hash and item.info_hash in existing:
+        for item in queue:
+            if item.kind == "download":
+                draw = progress_line(report, item.display_name())
+                outcome = download(item, settings.download_dir, progress=draw)
+                clear_progress(report)
+                report.line(Result(item, outcome.status, outcome.detail))
+            elif item.info_hash and item.info_hash in existing:
                 report.line(Result(item, "exists"))
             else:
                 try:
                     outcome = session.add(item)
                 except QBittorrentError as exc:
-                    rest = items[done:]
+                    problem = exc
+                    rest = [t for t in queue[done:] if t.kind != "download"]
                     if report.quiet or report.as_json:
                         report.carry([Result(r, "not_sent") for r in rest])
                     else:
                         for remaining in rest:
                             report.line(Result(remaining, "not_sent"))
-                    report.fail(error_kind(exc), exc.lines())
-                    return EXIT_CONNECTION
+                    queue = queue[: done + 1] + [
+                        f for f in queue[done + 1 :] if f.kind == "download"
+                    ]
+                    done += 1
+                    continue
                 report.line(Result(item, outcome.status, outcome.detail))
             done += 1
     except KeyboardInterrupt:
-        rest = items[done:]
+        clear_progress(report)
+        rest = queue[done:]
         if rest:
-            report.line(
-                Result(rest[0], "not_sent", "interrupted while being sent: check qBittorrent")
+            first = (
+                "interrupted while downloading; adding it again resumes it"
+                if rest[0].kind == "download"
+                else "interrupted while being sent: check qBittorrent"
             )
+            report.line(Result(rest[0], "not_sent", first))
             for remaining in rest[1:]:
                 report.line(Result(remaining, "not_sent"))
         report.interrupted = True
@@ -643,6 +727,10 @@ def send(
             report.error = {"kind": "interrupted", "message": "interrupted with Ctrl-C"}
         report.finish()
         return EXIT_INTERRUPTED
+    if problem:
+        something = any(r.status != "not_sent" for r in report.results)
+        report.fail(error_kind(problem), problem.lines(), summary=something)
+        return EXIT_CONNECTION
     report.finish()
     problems = any(r.status in ("failed", "invalid") for r in report.results)
     return EXIT_FAILED if problems else EXIT_OK
@@ -653,18 +741,24 @@ def nothing_found(found: Found) -> str:
         where = ", ".join(found.labels)
         return f"{where} was empty: pipe text in, pass a file, or use --clipboard"
     where = ", ".join(found.labels) or "the input"
-    message = f"no torrents found in {where}, read as {', '.join(found.flavors) or 'plain text'}"
+    message = (
+        f"no torrents or file links found in {where}, "
+        f"read as {', '.join(found.flavors) or 'plain text'}"
+    )
     if found.bad_magnets:
         noun = "magnet link" if found.bad_magnets == 1 else "magnet links"
         return f"{message}: {found.bad_magnets} {noun} had no BitTorrent hash, so can't be added"
     if found.web_links:
         what = (
-            "web link didn't look like a torrent"
+            "web link was neither a torrent nor a file"
             if found.web_links == 1
-            else "web links didn't look like torrents"
+            else "web links were neither torrents nor files"
         )
-        return f"{message}: {found.web_links} {what}; --any-url adds them (preview first with -n)"
-    looked = "magnet links, .torrent links, info hashes and .torrent files"
+        return (
+            f"{message}: {found.web_links} {what}; --any-file downloads them as files, "
+            "--any-url sends them to qBittorrent (preview first with -n)"
+        )
+    looked = "magnet links, .torrent links, info hashes, .torrent files and links to files"
     return f"{message}. qbfeed looks for {looked}."
 
 
@@ -723,6 +817,12 @@ def _run(
                 given.insert(0, "inputs")
             if given:
                 raise UsageError(f"--check runs on its own; leave out {', '.join(given)}")
+        if args.any_file and args.no_downloads:
+            raise UsageError("--any-file downloads links as files; --no-downloads skips them")
+        if args.any_file and args.any_url:
+            raise UsageError(
+                "--any-url sends unknown links to qBittorrent, --any-file downloads them; pick one"
+            )
         if args.confirm and (args.dry_run or args.offline):
             raise UsageError("--confirm already shows the list before adding; drop -n/--offline")
         if args.confirm and args.json:
@@ -732,7 +832,11 @@ def _run(
                 "--confirm needs a terminal to ask on; leave out -i to add without asking"
             )
         settings = config.load(
-            args.config, url=args.url, username=args.username, timeout=args.timeout
+            args.config,
+            url=args.url,
+            username=args.username,
+            timeout=args.timeout,
+            download_dir=args.download_dir,
         )
     except (UsageError, config.ConfigError) as exc:
         report.fail("usage", [str(exc)])
@@ -745,7 +849,14 @@ def _run(
 
     try:
         sources = gather_sources(args, stdin)
-        found = find(sources, args.format, args.any_url, cli_defaults(args, settings))
+        found = find(
+            sources,
+            args.format,
+            args.any_url,
+            cli_defaults(args, settings),
+            downloads=not args.no_downloads,
+            any_file=args.any_file,
+        )
     except (UsageError, InputError) as exc:
         report.fail("usage", [str(exc)])
         return EXIT_USAGE
@@ -771,13 +882,15 @@ def _run(
         report.finish()
         return EXIT_FAILED
 
+    report.download_dir = settings.download_dir
     session = Session(settings)
     if not (args.dry_run or args.offline or args.confirm):
-        return send(items, session, report, not args.no_dedupe, invalid)
+        return deliver(items, session, settings, report, not args.no_dedupe, invalid)
 
     # -- preview, and with --confirm, ask --------------------------------------
+    torrents, files = split(items)
     existing: set[str] = set()
-    if args.confirm:
+    if args.confirm and torrents:
         try:
             session.connect()
         except QBittorrentError as exc:  # don't ask to add what can't be sent
@@ -788,11 +901,11 @@ def _run(
                 report.line(Result(item, "would_add"))
             report.fail(error_kind(exc), exc.lines(), summary=False)
             return EXIT_CONNECTION
-    if args.offline or args.no_dedupe:
+    if args.offline or args.no_dedupe or not torrents:
         report.checked = None
     else:
         preview_session = session if args.confirm else Session(settings, PREVIEW_TIMEOUT)
-        existing, problem = check_existing(preview_session, items)
+        existing, problem = check_existing(preview_session, torrents)
         if problem is None:
             report.checked = True if any(i.info_hash for i in items) else None
         else:
@@ -816,15 +929,7 @@ def _run(
     if not to_add:
         report.say("Nothing to add: qBittorrent already has every torrent listed.")
         return invalid_code
-    known, unknown = found.total_size(to_add)
-    if known and unknown:
-        size = f"{format_size(known)} + {unknown} of unknown size"
-    elif known:
-        size = format_size(known)
-    else:
-        size = "size unknown"
-    noun = "torrent" if len(to_add) == 1 else "torrents"
-    answer = (ask or ask_terminal)(f"Add {len(to_add)} {noun} ({size}) to {session.url}? [y/N] ")
+    answer = (ask or ask_terminal)(confirm_prompt(to_add, found, session.url, settings) + " [y/N] ")
     if answer is None:
         report.fail("usage", ["--confirm needs a terminal to ask on; leave out -i to add directly"])
         return EXIT_USAGE
@@ -834,10 +939,33 @@ def _run(
     kept = [r for r in report.results if r.status in ("exists", "invalid")]
     report.results = []
     if not args.quiet:
-        report.say(f"Adding {len(to_add)} {noun}:")
+        report.say(f"Adding {count_phrase(to_add)}:")
     report.carry(kept)
-    code = send(to_add, session, report, not args.no_dedupe, [], connected=True)
+    report.headed = True
+    code = deliver(to_add, session, settings, report, not args.no_dedupe, [], connected=True)
     return code if code != EXIT_OK else invalid_code
+
+
+def size_phrase(found: Found, items: list[Item]) -> str:
+    known, unknown = found.total_size(items)
+    if known and unknown:
+        return f"{format_size(known)} + {unknown} of unknown size"
+    return format_size(known) if known else "size unknown"
+
+
+def confirm_prompt(items: list[Item], found: Found, url: str, settings: config.Settings) -> str:
+    """'Add 2 torrents (1.2 GiB) to http://… and download 1 file (4 GiB) to ~/Downloads?'"""
+    torrents, files = split(items)
+    parts = []
+    if torrents:
+        noun = "torrent" if len(torrents) == 1 else "torrents"
+        parts.append(f"add {len(torrents)} {noun} ({size_phrase(found, torrents)}) to {url}")
+    if files:
+        noun = "file" if len(files) == 1 else "files"
+        where = short_home(settings.download_dir)
+        parts.append(f"download {len(files)} {noun} ({size_phrase(found, files)}) to {where}")
+    text = " and ".join(parts) + "?"
+    return text[0].upper() + text[1:]
 
 
 def run_interface(name: str, argv: list[str]) -> int:

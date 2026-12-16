@@ -106,6 +106,7 @@ PRIORITY = {
     "download_url": 3,
     "hash": 4,
     "generic_url": 5,
+    "direct": 6,
 }
 
 FENCE_RE = re.compile(
@@ -132,6 +133,8 @@ class Options:
     any_url: bool = False
     base_dir: str = "."
     read_paths: bool = True  # look for .torrent files named in the text (never for the web)
+    downloads: bool = True  # direct links to files become downloads qbfeed saves itself
+    any_file: bool = False  # every other web link is a file to download (pages are refused)
 
 
 @dataclass
@@ -143,6 +146,7 @@ class Extraction:
     skipped_links: int = 0  # web links that did not look like torrents
     bad_magnets: int = 0  # magnet links without a BitTorrent hash
     duplicates: int = 0  # torrents written more than once in this input
+    skipped_urls: list[str] = field(default_factory=list)  # the skipped web links themselves
 
 
 @dataclass
@@ -157,16 +161,23 @@ class _Context:
         self.options = options
         self.warnings: list[str] = []
         self.skipped = 0
+        self.skipped_urls: list[str] = []
         self.bad_magnets = 0
         self.flavor = "text"
 
-    def checkpoint(self) -> tuple[int, int, int]:
-        return len(self.warnings), self.skipped, self.bad_magnets
+    def skip(self, *urls: str) -> None:
+        """Count web links left out, and keep them so they can be shown."""
+        self.skipped += len(urls)
+        self.skipped_urls.extend(urls)
 
-    def rollback(self, point: tuple[int, int, int]) -> None:
+    def checkpoint(self) -> tuple[int, int, int, int]:
+        return len(self.warnings), self.skipped, self.bad_magnets, len(self.skipped_urls)
+
+    def rollback(self, point: tuple[int, int, int, int]) -> None:
         """Forget what a parse attempt that was not used reported."""
         del self.warnings[point[0] :]
         self.skipped, self.bad_magnets = point[1], point[2]
+        del self.skipped_urls[point[3] :]
 
     # -- classification ---------------------------------------------------
 
@@ -193,11 +204,18 @@ class _Context:
     def _classify_url(self, url: str, nkey: str | None) -> _Candidate | None:
         if links.is_torrent_url(url):
             return _Candidate("torrent_url", url)
+        if links.is_download_url(url):
+            if self.options.downloads:
+                return _Candidate("direct", url)
+            self.skip(url)
+            return None
         if nkey in DOWNLOAD_KEYS or self.options.any_url:
             return _Candidate("download_url", url)
+        if self.options.any_file and self.options.downloads:
+            return _Candidate("direct", url)
         if nkey in GENERIC_URL_KEYS:
             return _Candidate("generic_url", url)
-        self.skipped += 1
+        self.skip(url)
         return None
 
     def string_candidates(self, raw: str, nkey: str | None) -> list[tuple[_Candidate, bool]]:
@@ -219,10 +237,14 @@ class _Context:
             url = links.clean_link(match.group())
             if links.is_torrent_url(url):
                 found.append(_Candidate("torrent_url", url))
-            elif self.options.any_url:
+            elif links.is_download_url(url) and self.options.downloads:
+                found.append(_Candidate("direct", url))
+            elif self.options.any_url and not links.is_download_url(url):
                 found.append(_Candidate("download_url", url))
+            elif self.options.any_file and self.options.downloads:
+                found.append(_Candidate("direct", url))
             else:
-                self.skipped += 1
+                self.skip(url)
         # A magnet's own "btih:" is not a second, labelled hash.
         for match in links.LABELED_HASH_RE.finditer(links.MAGNET_RE.sub(" ", line)):
             found.append(_Candidate("hash", match.group(1).lower()))
@@ -289,7 +311,8 @@ class _Context:
             return item
         if cand.kind == "file":
             return self.file_item(cand.value, meta, origin, name, rename)
-        item = Item("url", cand.value, name, None, meta, rename, origin)
+        kind = "download" if cand.kind == "direct" else "url"
+        item = Item(kind, cand.value, name, None, meta, rename, origin)
         item.size = size
         return item
 
@@ -375,10 +398,29 @@ class _Context:
         if not (TORRENT_SHAPE_KEYS & nkeys.keys() or self.options.any_url):
             kept_scalar = [c for c in scalar if c.kind != "generic_url"]
             kept_listed = [(p, c) for p, c in listed if c.kind != "generic_url"]
-            self.skipped += len(scalar) - len(kept_scalar) + len(listed) - len(kept_listed)
+            self.skip(
+                *[c.value for c in scalar if c.kind == "generic_url"],
+                *[c.value for _, c in listed if c.kind == "generic_url"],
+            )
             scalar, listed = kept_scalar, kept_listed
 
         origin = path or "$"
+        # Each direct file link is a file of its own; only torrent links collapse into one.
+        direct = [c for c in scalar if c.kind == "direct"]
+        scalar = [c for c in scalar if c.kind != "direct"]
+        for cand in direct:
+            alone = len(direct) == 1 and not scalar and not listed
+            self._append(
+                out,
+                self.to_item(
+                    cand,
+                    meta,
+                    f"{origin}.{cand.key}",
+                    name if alone else None,
+                    rename if alone else None,
+                    size if alone else None,
+                ),
+            )
         if len(scalar) >= 2 and all(norm_key(c.key) not in KNOWN_KEYS for c in scalar):
             # {"Ubuntu": "magnet:…", "Fedora": "magnet:…"}: name → link pairs.
             for cand in scalar:
@@ -718,6 +760,7 @@ def extract(text: str, fmt: str = "auto", options: Options | None = None) -> Ext
         ctx.skipped,
         ctx.bad_magnets,
         len(items) - len(unique),
+        list(dict.fromkeys(ctx.skipped_urls)),
     )
 
 
