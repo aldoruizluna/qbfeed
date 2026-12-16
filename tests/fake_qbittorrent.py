@@ -10,6 +10,7 @@ import email.parser
 import email.policy
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -30,6 +31,31 @@ class FakeState:
     adds: list[AddCall] = field(default_factory=list)
     referers: list[str | None] = field(default_factory=list)
     logins: int = 0
+    categories: dict[str, str] = field(
+        default_factory=lambda: {"films": "/data/films", "linux": ""}
+    )
+    tags: list[str] = field(default_factory=lambda: ["inbox", "4k"])
+    free_space: int = 1_900_000_000_000
+    default_save_path: str = "/data/downloads"
+    # hash -> torrent fields as torrents/info reports them; added magnets land here too
+    torrents: dict[str, dict] = field(default_factory=dict)
+    add_delay: float = 0.0  # seconds each torrents/add takes, to test stopping mid-batch
+
+    def torrent(self, info_hash: str) -> dict:
+        return self.torrents.get(info_hash) or {
+            "hash": info_hash,
+            "infohash_v1": info_hash,
+            "name": info_hash,
+            "size": 0,
+            "progress": 1.0,
+            "dlspeed": 0,
+            "upspeed": 0,
+            "eta": 8640000,
+            "state": "uploading",
+            "category": "",
+            "tags": "",
+            "added_on": 0,
+        }
 
 
 class FakeQBittorrent:
@@ -68,13 +94,29 @@ class FakeQBittorrent:
                 if url.path == "/api/v2/app/webapiVersion":
                     return self._send(200, "2.14.0" if state.style == "json" else "2.11.2")
                 if url.path == "/api/v2/torrents/info":
-                    wanted = parse_qs(url.query).get("hashes", [""])[0].split("|")
-                    found = [
-                        {"hash": h, "infohash_v1": h, "name": h}
-                        for h in wanted
-                        if h in state.existing
-                    ]
+                    query = parse_qs(url.query)
+                    known = set(state.existing) | set(state.torrents)
+                    if "hashes" in query:
+                        wanted = [h for h in query["hashes"][0].split("|") if h in known]
+                    else:
+                        wanted = sorted(known)
+                    found = [state.torrent(h) for h in wanted]
+                    if query.get("sort") == ["added_on"]:
+                        newest = query.get("reverse") == ["true"]
+                        found.sort(key=lambda t: t["added_on"], reverse=newest)
+                    if "limit" in query:
+                        found = found[: int(query["limit"][0])]
                     return self._send(200, json.dumps(found))
+                if url.path == "/api/v2/torrents/categories":
+                    cats = {n: {"name": n, "savePath": p} for n, p in state.categories.items()}
+                    return self._send(200, json.dumps(cats))
+                if url.path == "/api/v2/torrents/tags":
+                    return self._send(200, json.dumps(state.tags))
+                if url.path == "/api/v2/app/defaultSavePath":
+                    return self._send(200, state.default_save_path)
+                if url.path == "/api/v2/sync/maindata":
+                    server = {"free_space_on_disk": state.free_space}
+                    return self._send(200, json.dumps({"rid": 1, "server_state": server}))
                 return self._send(404, "Not Found")
 
             def do_POST(self) -> None:  # noqa: N802
@@ -112,6 +154,26 @@ class FakeQBittorrent:
                     else:
                         fields[name] = payload.decode()
                 state.adds.append(AddCall(fields, files))
+                if state.add_delay:
+                    time.sleep(state.add_delay)
+                urls = fields.get("urls", "")
+                if "btih:" in urls and "reject" not in urls:
+                    info_hash = urls.split("btih:")[1][:40].lower()
+                    query = urls.split("?", 1)[1] if "?" in urls else ""
+                    state.torrents[info_hash] = {
+                        "hash": info_hash,
+                        "infohash_v1": info_hash,
+                        "name": parse_qs(query).get("dn", [info_hash])[0],
+                        "size": 885_000_000,
+                        "progress": 0.0,
+                        "dlspeed": 0,
+                        "upspeed": 0,
+                        "eta": 8640000,
+                        "state": "stoppedDL" if fields.get("stopped") == "true" else "downloading",
+                        "category": fields.get("category", ""),
+                        "tags": fields.get("tags", ""),
+                        "added_on": int(time.time()),
+                    }
                 bad_file = any(not data.startswith(b"d") for _, data in files)
                 rejected = "reject" in fields.get("urls", "")
                 if bad_file:

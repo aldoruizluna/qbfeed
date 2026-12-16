@@ -53,6 +53,15 @@ def normalize_hash(value: str) -> str | None:
     return None
 
 
+def magnet_size(uri: str) -> int | None:
+    """The exact length a magnet announces in its xl parameter, if any."""
+    _, _, query = uri.partition("?")
+    for value in parse_qs(query).get("xl", []):
+        if value.isdigit() and int(value) > 0:
+            return int(value)
+    return None
+
+
 def parse_magnet(uri: str) -> tuple[bool, str | None, str | None]:
     """Return (valid, v1 info hash, display name) for a magnet URI."""
     _, _, query = uri.partition("?")

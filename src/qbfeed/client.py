@@ -5,9 +5,12 @@ from __future__ import annotations
 import http.cookiejar
 import json
 import secrets
+import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import __version__
@@ -15,7 +18,18 @@ from .models import Item
 
 
 class QBittorrentError(Exception):
-    """Base class for errors talking to qBittorrent."""
+    """Base class for errors talking to qBittorrent.
+
+    ``short`` is a few words for a status line; ``hint`` is the next step to take.
+    """
+
+    def __init__(self, message: str, *, short: str = "", hint: str = "") -> None:
+        super().__init__(message)
+        self.short = short or message
+        self.hint = hint
+
+    def lines(self) -> list[str]:
+        return [str(self)] + ([self.hint] if self.hint else [])
 
 
 class ConnectionFailed(QBittorrentError):
@@ -32,17 +46,27 @@ class AddResult:
     detail: str = ""
 
 
+PasswordSource = str | Callable[[], "str | None"] | None
+
+
 class QBittorrentClient:
     def __init__(
         self,
         url: str = "http://localhost:8080",
         username: str | None = None,
-        password: str | None = None,
+        password: PasswordSource = None,
         timeout: float = 15.0,
+        password_hint: str = "set QBT_PASSWORD, or password_command in the config file",
+        login_hint: str = "set QBT_USERNAME and QBT_PASSWORD, or username and password_command "
+        "in the config file",
+        password_from: str = "",
     ) -> None:
         self.base_url = url.rstrip("/")
         self.username = username
-        self.password = password or ""
+        self._password = password
+        self.password_hint = password_hint
+        self.login_hint = login_hint
+        self.password_from = password_from
         self.timeout = timeout
         self._opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
@@ -69,19 +93,41 @@ class QBittorrentClient:
         }
         if content_type:
             headers["Content-Type"] = content_type
-        request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
+            request = urllib.request.Request(url, data=body, headers=headers, method=method)
             with self._opener.open(request, timeout=self.timeout) as response:
                 return response.status, response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             text = exc.read().decode("utf-8", "replace") if exc.fp else ""
             return exc.code, text
-        except (urllib.error.URLError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            raise ConnectionFailed(
-                f"cannot reach qBittorrent at {self.base_url} ({reason}). "
-                "Is the Web UI enabled (Preferences → Web UI) and is the URL right?"
-            ) from exc
+        except (urllib.error.URLError, OSError, ValueError, OverflowError) as exc:
+            raise self._describe(exc) from exc
+
+    def _describe(self, exc: BaseException) -> ConnectionFailed:
+        """Say in plain words why qBittorrent could not be reached, and what to check."""
+        reason = getattr(exc, "reason", exc)
+        parts = urllib.parse.urlsplit(self.base_url)
+        where = parts.netloc or self.base_url
+        check = f"qbfeed --check --url {self.base_url}"
+        check_ui = f"Check that its Web UI is on (Preferences > Web UI), then run: {check}"
+        if isinstance(reason, ConnectionRefusedError):
+            short, hint = f"nothing is listening at {where}", check_ui
+        elif isinstance(reason, TimeoutError):
+            short, hint = f"no answer from {where} after {self.timeout:g} s", check_ui
+        elif isinstance(reason, ssl.SSLCertVerificationError):
+            short = f"its HTTPS certificate is not trusted ({reason.verify_message})"
+            hint = "Install the certificate on this computer, or use http:// on a trusted network."
+        elif isinstance(reason, ssl.SSLError):
+            short, hint = f"the HTTPS connection failed ({reason.reason or reason})", ""
+        elif isinstance(reason, socket.gaierror):
+            short, hint = f"the host name {parts.hostname} was not found", f"Check the URL: {check}"
+        elif isinstance(reason, OSError) and reason.strerror:
+            short, hint = reason.strerror[:1].lower() + reason.strerror[1:], check_ui
+        else:
+            short, hint = str(reason), check_ui
+        return ConnectionFailed(
+            f"cannot reach qBittorrent at {self.base_url}: {short}.", short=short, hint=hint
+        )
 
     def _get(self, endpoint: str, query: dict[str, str] | None = None) -> str:
         status, text = self._request("GET", endpoint, query=query)
@@ -93,10 +139,15 @@ class QBittorrentClient:
     def _raise_for_auth(self, status: int) -> None:
         if status in (401, 403):
             if self.username:
-                raise AuthFailed(f"qBittorrent refused the session (HTTP {status})")
+                raise AuthFailed(
+                    f"qBittorrent refused the request after logging in (HTTP {status}).",
+                    short="request refused after login",
+                    hint=f'Check what user "{self.username}" may do in the Web UI settings.',
+                )
             raise AuthFailed(
-                "qBittorrent requires a login. Set QBT_USERNAME and QBT_PASSWORD, "
-                "or add them to the config file."
+                "qBittorrent asks for a login.",
+                short="login needed",
+                hint=self.login_hint[:1].upper() + self.login_hint[1:] + ".",
             )
 
     # -- API ----------------------------------------------------------------
@@ -105,9 +156,14 @@ class QBittorrentClient:
         """Log in when a username is configured; otherwise rely on auth bypass."""
         if not self.username:
             return
-        body = urllib.parse.urlencode(
-            {"username": self.username, "password": self.password}
-        ).encode()
+        password = self._password() if callable(self._password) else self._password
+        if password is None:
+            raise AuthFailed(
+                f'no password set for user "{self.username}".',
+                short="no password set",
+                hint=self.password_hint[:1].upper() + self.password_hint[1:] + ".",
+            )
+        body = urllib.parse.urlencode({"username": self.username, "password": password}).encode()
         status, text = self._request(
             "POST",
             "auth/login",
@@ -115,11 +171,26 @@ class QBittorrentClient:
             content_type="application/x-www-form-urlencoded",
         )
         if status == 403:
-            raise AuthFailed("qBittorrent banned this IP after too many failed logins")
+            raise AuthFailed(
+                "qBittorrent banned this IP after too many failed logins.",
+                short="this IP is banned after failed logins",
+                hint="Wait for the ban to end (its Web UI settings set the length), "
+                "or restart qBittorrent.",
+            )
         if status == 401 or text.strip() == "Fails.":
-            raise AuthFailed("qBittorrent rejected the username or password")
+            source = f" (from {self.password_from})" if self.password_from else ""
+            raise AuthFailed(
+                f'qBittorrent rejected the password for user "{self.username}"{source}.',
+                short="password rejected",
+                hint=f"Check it by logging in at {self.base_url} in a browser.",
+            )
         if status != 200:
             raise QBittorrentError(f"auth/login: HTTP {status} {text.strip()}".strip())
+
+    def check(self) -> str:
+        """Log in and ask for the version: proves qBittorrent answers before any add."""
+        self.login()
+        return self.app_version()
 
     def app_version(self) -> str:
         return self._get("app/version").strip()
@@ -127,18 +198,63 @@ class QBittorrentClient:
     def webapi_version(self) -> str:
         return self._get("app/webapiVersion").strip()
 
+    def _get_json(self, endpoint: str, query: dict[str, str] | None = None) -> object:
+        text = self._get(endpoint, query)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise QBittorrentError(f"{endpoint} returned something that is not JSON") from exc
+
+    def categories(self) -> dict[str, str]:
+        """Category name → its save path ("" when it has none)."""
+        data = self._get_json("torrents/categories")
+        if not isinstance(data, dict):
+            return {}
+        return {
+            str(name): str((info or {}).get("savePath") or "") if isinstance(info, dict) else ""
+            for name, info in data.items()
+        }
+
+    def tags(self) -> list[str]:
+        data = self._get_json("torrents/tags")
+        return sorted(str(t) for t in data) if isinstance(data, list) else []
+
+    def default_save_path(self) -> str:
+        return self._get("app/defaultSavePath").strip()
+
+    def free_space(self) -> int | None:
+        """Free bytes on qBittorrent's default save path, from its sync state."""
+        data = self._get_json("sync/maindata", {"rid": "0"})
+        state = data.get("server_state") if isinstance(data, dict) else None
+        value = state.get("free_space_on_disk") if isinstance(state, dict) else None
+        return int(value) if isinstance(value, (int, float)) else None
+
+    def torrents(
+        self,
+        hashes: list[str] | None = None,
+        *,
+        sort: str = "",
+        reverse: bool = False,
+        limit: int = 0,
+    ) -> list[dict]:
+        query: dict[str, str] = {}
+        if hashes:
+            query["hashes"] = "|".join(sorted({h.lower() for h in hashes}))
+        if sort:
+            query["sort"] = sort
+            query["reverse"] = "true" if reverse else "false"
+        if limit:
+            query["limit"] = str(limit)
+        data = self._get_json("torrents/info", query or None)
+        return [t for t in data if isinstance(t, dict)] if isinstance(data, list) else []
+
     def existing_hashes(self, hashes: list[str]) -> set[str]:
         """Return which of ``hashes`` qBittorrent already has."""
         wanted = {h.lower() for h in hashes if h}
         if not wanted:
             return set()
-        text = self._get("torrents/info", {"hashes": "|".join(sorted(wanted))})
-        try:
-            torrents = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise QBittorrentError("torrents/info returned invalid JSON") from exc
         present = set()
-        for torrent in torrents if isinstance(torrents, list) else []:
+        for torrent in self.torrents(sorted(wanted)):
             for field in ("hash", "infohash_v1"):
                 value = str(torrent.get(field) or "").lower()
                 if value in wanted:
@@ -170,34 +286,42 @@ class QBittorrentClient:
         body, content_type = encode_multipart(fields, files)
         status, text = self._request("POST", "torrents/add", body=body, content_type=content_type)
         self._raise_for_auth(status)
-        return parse_add_response(status, text)
+        return parse_add_response(status, text, item.kind)
 
 
-def parse_add_response(status: int, text: str) -> AddResult:
+REFUSED = {
+    "url": "the link did not give qBittorrent a valid torrent, or it already has that torrent",
+    "file": "qBittorrent refused the file: not a valid torrent, or it already has it",
+    "magnet": "qBittorrent refused it: not a valid magnet, or it already has that torrent",
+}
+
+
+def parse_add_response(status: int, text: str, kind: str = "magnet") -> AddResult:
     """Understand both the legacy text reply and the WebAPI 2.14+ JSON reply."""
     body = text.strip()
+    refused = REFUSED.get(kind, REFUSED["magnet"])
     if status == 415:
         return AddResult("failed", "not a valid torrent file")
     if status == 409:
-        return AddResult("failed", "qBittorrent rejected it (invalid or already present)")
+        return AddResult("failed", refused)
     if status not in (200, 202):
-        return AddResult("failed", f"HTTP {status} {body}".strip())
+        return AddResult("failed", f"qBittorrent answered HTTP {status} {body[:80]}".strip())
     if body == "Ok.":
         return AddResult("added")
     if body == "Fails.":
-        return AddResult("failed", "qBittorrent rejected it (invalid or already present)")
+        return AddResult("failed", refused)
     try:
         data = json.loads(body) if body else {}
     except json.JSONDecodeError:
-        return AddResult("added", body[:80])
+        return AddResult("added")
     if not isinstance(data, dict):
         return AddResult("added")
     if data.get("success_count", 0):
         return AddResult("added")
     if data.get("pending_count", 0) or status == 202:
-        return AddResult("queued", "qBittorrent is still fetching it")
+        return AddResult("queued", "qBittorrent is still downloading the .torrent file")
     if data.get("failure_count", 0):
-        return AddResult("failed", "qBittorrent rejected it (invalid or already present)")
+        return AddResult("failed", refused)
     return AddResult("added")
 
 

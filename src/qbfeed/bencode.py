@@ -17,6 +17,7 @@ MAX_DEPTH = 64
 class TorrentInfo:
     info_hash: str | None
     name: str | None
+    size: int | None = None
 
 
 def _decode(data: bytes, i: int, depth: int) -> tuple[object, int]:
@@ -85,7 +86,27 @@ def torrent_info(data: bytes) -> TorrentInfo:
     info_hash = None
     if b"pieces" in info:
         info_hash = hashlib.sha1(data[info_span[0] : info_span[1]]).hexdigest()
-    return TorrentInfo(info_hash=info_hash, name=name)
+    return TorrentInfo(info_hash=info_hash, name=name, size=_total_size(info))
+
+
+def _total_size(info: dict) -> int | None:
+    """Sum of file lengths: single-file, multi-file (v1) or file tree (v2)."""
+    if isinstance(info.get(b"length"), int):
+        return info[b"length"]
+    files = info.get(b"files")
+    if isinstance(files, list):
+        lengths = [f.get(b"length") for f in files if isinstance(f, dict)]
+        return sum(n for n in lengths if isinstance(n, int)) or None
+
+    def tree(node: object) -> int:
+        if not isinstance(node, dict):
+            return 0
+        if b"" in node and isinstance(node[b""], dict):
+            length = node[b""].get(b"length")
+            return length if isinstance(length, int) else 0
+        return sum(tree(child) for child in node.values())
+
+    return tree(info.get(b"file tree")) or None
 
 
 def is_torrent(data: bytes) -> bool:

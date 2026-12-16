@@ -1,0 +1,684 @@
+# How to use qbfeed
+
+This guide takes you from nothing to adding torrents, one step at a time. The examples
+use legal test torrents: Blender's Creative Commons films and Debian's installer. Their
+outputs come from qbfeed 0.2.0 running against qBittorrent 5.2.3.
+
+- [1. What you need](#1-what-you-need)
+- [2. Install qbfeed](#2-install-qbfeed)
+- [3. Turn on qBittorrent's Web UI](#3-turn-on-qbittorrents-web-ui)
+- [4. Tell qbfeed where qBittorrent is](#4-tell-qbfeed-where-qbittorrent-is)
+- [5. Check the connection](#5-check-the-connection)
+- [6. Your first run](#6-your-first-run)
+- [7. Ways to give it input](#7-ways-to-give-it-input)
+- [8. Input formats, with examples](#8-input-formats-with-examples)
+- [9. Category, tags, save path, paused](#9-category-tags-save-path-paused)
+- [10. Duplicates](#10-duplicates)
+- [11. Reading the result](#11-reading-the-result)
+- [12. Recipes](#12-recipes)
+- [13. Troubleshooting](#13-troubleshooting)
+- [14. Command reference](#14-command-reference)
+- [15. The browser interface](#15-the-browser-interface)
+- [16. The terminal interface](#16-the-terminal-interface)
+
+## 1. What you need
+
+- **Python 3.11 or newer.** Check with `python3 --version`.
+- **qBittorrent 4.1 or newer**, running on this computer or another machine you can
+  reach (a home server or a seedbox).
+- **pipx**, to install command-line tools in their own environment. On macOS:
+  `brew install pipx && pipx ensurepath`. Elsewhere: `python3 -m pip install --user pipx`.
+
+## 2. Install qbfeed
+
+```bash
+pipx install git+https://github.com/aldoruizluna/qbfeed
+```
+
+```bash
+qbfeed --version
+```
+
+The second command prints `qbfeed 0.2.0`. To update to the latest version later:
+
+```bash
+pipx install --force git+https://github.com/aldoruizluna/qbfeed
+```
+
+For the terminal interface (`qbfeed tui`), install the optional extra, which adds
+[Textual](https://textual.textualize.io/):
+
+```bash
+pipx install --force 'qbfeed[tui] @ git+https://github.com/aldoruizluna/qbfeed'
+```
+
+The CLI and the browser interface need nothing beyond Python. To remove qbfeed:
+`pipx uninstall qbfeed`.
+
+**Without installing**, from a clone of the repository:
+
+```bash
+git clone https://github.com/aldoruizluna/qbfeed && cd qbfeed
+PYTHONPATH=src python3 -m qbfeed --version
+```
+
+## 3. Turn on qBittorrent's Web UI
+
+qbfeed talks to qBittorrent through its Web UI, which is off by default.
+
+1. Open qBittorrent → **Preferences** (⌘, on macOS, Tools → Options on Windows/Linux)
+   → **Web UI**.
+2. Tick **Web User Interface (Remote control)**.
+3. **IP address**: `127.0.0.1` if qbfeed runs on the same computer. That way nothing
+   else on your network can reach it. Use `*` only if qbfeed runs on another machine.
+4. **Port**: `8080` (the default), or any free port.
+5. **Authentication**: set a username and a strong password. If qbfeed runs on the
+   same computer, you may tick **Bypass authentication for clients on localhost**
+   instead. qbfeed then needs no password, but every program on this computer can
+   control qBittorrent too.
+6. Click **OK**. The Web UI starts right away.
+
+qbittorrent-nox (headless) has the Web UI on from the start. On first run it prints a
+temporary password in its log. Change it in the Web UI's own settings.
+
+## 4. Tell qbfeed where qBittorrent is
+
+qbfeed looks for settings in this order, first match wins: **command-line flag →
+environment variable → config file → default** (`http://localhost:8080`, no login).
+
+### Option A: no settings at all
+
+If qBittorrent is on this computer at port 8080 with the localhost bypass ticked, skip
+to step 5.
+
+### Option B: the config file (recommended)
+
+Create `~/.config/qbfeed/config.toml`:
+
+```toml
+url = "http://127.0.0.1:8080"
+username = "admin"
+password_command = "security find-generic-password -s qbittorrent -w"
+```
+
+Then make it readable only by you:
+
+```bash
+chmod 600 ~/.config/qbfeed/config.toml
+```
+
+`password_command` runs a command and uses what it prints as the password, so the
+password itself never sits in a file. On macOS, store the password in your login
+Keychain once. The command prompts you to type it:
+
+```bash
+security add-generic-password -a admin -s qbittorrent -w
+```
+
+On Linux, `password_command = "secret-tool lookup service qbittorrent"` or
+`password_command = "pass show qbittorrent"` (a one-line entry: everything the command prints is the password) work the same way. You can also write
+`password = "…"` in the file directly. qbfeed then warns you if the file is readable by
+others.
+
+The file can also set defaults for every run:
+
+```toml
+[defaults]
+category = "inbox"
+tags = ["qbfeed"]
+# save_path = "/data/downloads"
+# paused = true
+```
+
+A different file can be used with `--config path/to/file.toml` or the `QBFEED_CONFIG`
+environment variable.
+
+Settings in the file are checked when qbfeed starts. A typo such as `pasword` gets a
+warning with the closest name; a wrong type, such as `timeout = "10"` in quotes, is an
+error that says how to write it.
+
+### Option C: environment variables
+
+```bash
+export QBT_URL=http://127.0.0.1:8080
+export QBT_USERNAME=admin
+export QBT_PASSWORD='your password'
+```
+
+The password is never accepted as a command-line flag, because flags are visible to
+other users in the process list.
+
+### Option D: a qBittorrent on another machine
+
+```bash
+qbfeed --url https://seedbox.example.net:8080 --check
+```
+
+Use `https://` whenever the Web UI is reachable over a network. Its certificate is
+verified.
+
+## 5. Check the connection
+
+```bash
+qbfeed --check
+```
+
+```text
+Connected to qBittorrent v5.2.3 (WebAPI 2.15.1) at http://localhost:8080, no login (localhost bypass)
+```
+
+With a username it says `logged in as admin` instead. If you see an error, it says what
+failed and, on the line below, what to do; see [Troubleshooting](#13-troubleshooting).
+
+## 6. Your first run
+
+Look before you add. `-n` (`--dry-run`) parses the input and lists what would be added.
+It asks qBittorrent which of those torrents it already has (read-only), but adds nothing:
+
+```bash
+echo 'magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny' | qbfeed -n
+```
+
+```text
+Found 1 torrent, read as plain text · checked against qBittorrent
+  would add Big Buck Bunny
+Summary: would add 1
+```
+
+`--offline` previews without contacting qBittorrent at all. If qBittorrent can't be
+reached, `-n` still lists everything and warns that it couldn't check.
+
+Then run it for real. Add `--paused` the first time if you want to check the torrent in
+qBittorrent before it starts:
+
+```bash
+echo 'magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny' | qbfeed --paused
+```
+
+```text
+Found 1 torrent, read as plain text · paused
+  added     Big Buck Bunny
+Summary: added 1
+```
+
+**Both in one step:** `-i` (`--confirm`) shows the list, asks, and adds only if you
+answer `y`. It asks on the terminal itself, so it works with piped input too, and it
+checks the connection first, so it never asks to add what can't be sent:
+
+```text
+$ pbpaste | qbfeed -i
+Found 2 torrents, read as plain text · checked against qBittorrent
+  would add Big Buck Bunny
+  exists    08ada5a7…5a10 (no name, line 2)
+Add 1 torrent (263 MiB) to http://localhost:8080? [y/N] y
+Adding 1 torrent:
+  added     Big Buck Bunny
+Summary: added 1 · exists 1
+```
+
+(Big Buck Bunny and Sintel are Blender Foundation films under Creative Commons, handy
+for tests.)
+
+## 7. Ways to give it input
+
+| How | Command |
+|---|---|
+| Pipe anything | `cat links.txt \| qbfeed` |
+| The clipboard | `qbfeed --clipboard` (or `pbpaste \| qbfeed` on macOS) |
+| One or more files | `qbfeed results.json feed.xml notes.md` |
+| Standard input among files | `qbfeed - extra.csv < links.txt` (`-` means stdin) |
+| `.torrent` files | `qbfeed ~/Downloads/*.torrent` (uploaded as they are) |
+| Type or paste, then Ctrl-D | `qbfeed -`, paste, press Return, then Ctrl-D |
+| Look, then decide | add `-i` to any of the above |
+
+Several inputs in one run are combined, and a torrent that appears in more than one of
+them is added once. Paths to `.torrent` files written inside a text file are read
+relative to that file's folder.
+
+## 8. Input formats, with examples
+
+You don't name the format. qbfeed tries JSON, JSON Lines, XML, CSV/TSV and TOML in that
+order, and falls back to scanning text. To force one: `-f json` (or `jsonl`, `csv`,
+`xml`, `toml`, `text`). A forced format that doesn't parse is an error, not a silent
+fallback.
+
+### Plain text, Markdown, HTML, chat messages
+
+Anything with links in it works, and prose around the links is ignored:
+
+```text
+Here are the ISOs: magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel
+and the Debian one https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.8.0-amd64-netinst.iso.torrent.
+```
+
+In text, qbfeed picks up:
+
+- magnet links; trailing `.`, `,` and `)` are trimmed, and `&amp;` from HTML is decoded
+- `http(s)` links whose path ends in `.torrent`
+- info hashes written alone on a line, or after a label such as `infohash:` or `btih=`.
+  A 40-character hex string inside a sentence, like a git commit, is ignored.
+- paths to `.torrent` files that exist
+
+In a Markdown message, a fenced code block is read in its own format. A ` ```json `
+block inside a chat message keeps its categories and tags.
+
+### JSON
+
+Any shape. Each object that holds a link is one torrent, and options can sit beside the
+link or on a parent object:
+
+```json
+{
+  "category": "linux",
+  "tags": ["iso"],
+  "torrents": [
+    {"title": "Debian 13 netinst",
+     "torrent_url": "https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.8.0-amd64-netinst.iso.torrent",
+     "save_path": "/data/isos"},
+    {"name": "Sintel", "infohash": "08ada5a7a6183aae1e09d831df6748d566095a10", "tags": "film", "paused": true}
+  ]
+}
+```
+
+Both torrents get category `linux`. The first is saved to `/data/isos`. The second gets
+tags `iso` and `film` and is added paused.
+
+**Keys qbfeed understands.** Case, `_` and `-` don't matter, so `downloadUrl`,
+`download_url` and `Download-URL` are the same key.
+
+| Meaning | Keys |
+|---|---|
+| Magnet | `magnet`, `magnet_uri`, `magnet_url`, `magnet_link`, or any value that is a magnet |
+| Download link | `torrent`, `torrent_url`, `torrent_link`, `torrent_file`, `download`, `download_url`, `download_link`, `dl`, `enclosure`, `file`, or any URL ending in `.torrent` |
+| Info hash | `hash`, `infohash`, `info_hash`, `btih` (40 hex or 32 base32 characters) |
+| Generic link | `link`, `url`, `href`, `uri`, used only in indexer-style records (with `seeders`, `peers`, `indexer`, `tracker`, …) or with `--any-url` |
+| Display name | `name`, `title`, `dn`, `display_name`, `filename` |
+| Category | `category` |
+| Tags | `tags`, `tag` (a list, or a comma-separated string) |
+| Save path | `save_path`, `savepath`, `download_dir`, `download_path`, `destination`, `folder`, `dir` |
+| Paused | `paused`, `stopped` (`true`/`false`, `yes`/`no`, `1`/`0`) |
+| Rename in qBittorrent | `rename` |
+
+Some rules worth knowing:
+
+- **One object is one torrent.** If an object has a magnet, a hash and a download
+  link, qbfeed picks one: magnet, then local file, then download link, then hash.
+- **Lists are separate torrents.** `"magnets": ["magnet:…", "magnet:…"]` adds both.
+- **Name → link maps work.** In `{"Ubuntu": "magnet:…", "Fedora": "magnet:…"}`, each
+  key becomes the display name.
+- `name`/`title` only label the torrent in qbfeed's output. Only `rename` changes the
+  name qBittorrent shows.
+- JSON output from Jackett and Prowlarr works as-is.
+
+### JSON Lines
+
+One JSON object per line, each read like the JSON above:
+
+```text
+{"magnet": "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c", "category": "films"}
+{"magnet": "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10", "category": "films"}
+```
+
+### CSV / TSV
+
+The header row must name a link column (`magnet`, `hash`, `torrent_url`, `url`, …).
+Other columns use the same keys as JSON. Commas, tabs, `;` and `|` are all detected:
+
+```csv
+name,magnet,category,save_path
+Big Buck Bunny,magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c,films,/data/films
+Sintel,magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10,films,
+```
+
+A CSV with no recognisable header is still scanned as text, so its links are found,
+but its other columns are not used.
+
+### RSS / Atom feeds
+
+A saved feed file works: `qbfeed feed.xml`. From each `<item>`/`<entry>` it takes the
+magnet (`<torrent:magnetURI>`), the info hash, or a BitTorrent enclosure
+(`type="application/x-bittorrent"`). The `<title>` becomes the display name. Audio and
+video enclosures (podcasts) are skipped. Feed categories are **not** copied into
+qBittorrent, so pass `--category` yourself. Feeds that declare a DTD are scanned as
+text, for safety.
+
+### TOML
+
+```toml
+[[torrents]]
+name = "Sintel"
+magnet = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10"
+category = "films"
+```
+
+### YAML
+
+YAML isn't parsed in this version. Its links are still found by the text scan, but
+per-item options in YAML are ignored. Use `--category`, `--tags` and the other flags
+instead.
+
+## 9. Category, tags, save path, paused
+
+Flags set the options for the whole run:
+
+```bash
+qbfeed --category linux --tags iso,inbox --save-path /data/isos --paused links.txt
+```
+
+- **Who wins:** a value written in the input (per torrent) beats the flag, and the flag
+  beats the config file's `[defaults]`. Tags in the input are added to the run's tags.
+- **Clearing a default:** `--category ''`, `--tags ''` and `--save-path ''` clear the
+  config value for one run; `--no-paused` overrides `paused = true`.
+- `--save-path` also turns off qBittorrent's Automatic Torrent Management for that
+  torrent. Otherwise qBittorrent would ignore the path.
+- `--paused` adds torrents stopped. Start them from qBittorrent when you're ready.
+- A category or tag that doesn't exist yet is handed to qBittorrent as written.
+
+## 10. Duplicates
+
+- Within one run, the same torrent written twice (magnet and hash, two files, …) is
+  added once. The `Ignored:` line counts these.
+- Before adding, and during a `-n` preview, qbfeed asks qBittorrent which torrents it
+  already has. Those are reported as `exists` and not sent again.
+- If qBittorrent refuses a torrent that it turns out to have, the line says `exists`,
+  not `failed`.
+- A `.torrent` **link** can't be checked in advance, because its hash is only known once
+  qBittorrent downloads it. qBittorrent itself ignores a torrent it already has, so
+  nothing is duplicated, but the line says `queued` or `added`.
+- `--no-dedupe` skips the check against qBittorrent.
+
+## 11. Reading the result
+
+```text
+Found 4 torrents, read as plain text · tags=qbfeed
+  added     Big Buck Bunny
+  exists    08ada5a7…5a10 (no name, line 2)
+  queued    debian-13.8.0-amd64-netinst.iso.torrent
+            qBittorrent is still downloading the .torrent file
+  failed    reject.torrent
+            example.org: the link did not give qBittorrent a valid torrent, or it already has that torrent
+Summary: added 1 · queued 1 · exists 1 · failed 1
+```
+
+- The **first line** gives the count, how qbfeed read the input, whether it checked
+  qBittorrent, and the options every torrent shares. Options that differ appear in `[ ]`
+  on the torrent's own line.
+- Each line appears **as that torrent is sent**. A reason, when there is one, is on the
+  indented line below.
+- A `.torrent` link is shown by its file name; a torrent with no name shows its shortened
+  hash and where it was found. URL query strings, which often carry private tracker
+  passkeys, are never shown. `--json` has the full source. On a terminal, long names
+  are shortened to fit.
+
+| Status | Meaning |
+|---|---|
+| `added` | qBittorrent accepted it |
+| `queued` | accepted, but qBittorrent is still downloading the `.torrent` file (newer qBittorrent versions). Watch qBittorrent for the final state. |
+| `exists` | qBittorrent already had it, so nothing was sent |
+| `failed` | qBittorrent refused it. The reason is on the next line. |
+| `invalid` | a `.torrent` file you gave is damaged or isn't a torrent; it is not counted in "Found" |
+| `not sent` | qbfeed stopped before sending it: qBittorrent went away, or you pressed Ctrl-C |
+| `would add` | preview only (`-n`, `--offline`, or `-i` before you answer) |
+
+An `Ignored:` line before the summary counts what qbfeed left out on purpose:
+duplicates, web links that don't look like torrents (`--any-url` adds them), and inputs
+that held no torrents. When the terminal supports colour, status words are coloured;
+set `NO_COLOR=1` to turn that off.
+
+**When qBittorrent can't be reached**, nothing is sent and the error comes last, with
+the next step on the line below:
+
+```text
+Found 1 torrent, read as plain text
+Nothing was sent: 1 torrent still to add.
+qbfeed: cannot reach qBittorrent at http://localhost:8080: nothing is listening at localhost:8080.
+        Check that its Web UI is on (Preferences > Web UI), then run: qbfeed --check --url http://localhost:8080
+```
+
+**Ctrl-C** stops after the torrent being sent, lists every torrent that was not sent
+(the one in flight says to check qBittorrent), and ends with, for example,
+`Interrupted after 7 of 20: added 6 · failed 1 · not sent 13`.
+
+Warnings go to standard error, such as a magnet without a hash, an unknown setting in
+the config file, a config file other users can read, or a preview that couldn't check
+qBittorrent.
+
+**Exit codes**, for scripts:
+
+| Code | Meaning |
+|---|---|
+| 0 | everything was added, queued or already there |
+| 1 | at least one torrent failed, or a `.torrent` file was invalid |
+| 2 | usage or settings error |
+| 3 | couldn't reach qBittorrent, or the login was refused |
+| 4 | no torrents found in the input |
+| 70 | internal error (please report it) |
+| 130 | interrupted with Ctrl-C |
+
+**Machine-readable output** with `--json`. Every run prints exactly one JSON object,
+errors and Ctrl-C included:
+
+```bash
+qbfeed --json links.txt | jq -r '.results[] | "\(.status)\t\(.display_name)"'
+```
+
+The object holds:
+
+- `formats` and `dry_run`
+- `checked` (`true`, `false` when the preview couldn't check, `null` when nothing was
+  checked) and `check_error`
+- `results`: each with `status`, `name` (as written in the input, or `null`),
+  `display_name`, `kind`, `source`, `info_hash`, `size` (bytes or `null`), `category`,
+  `tags`, `save_path`, `paused`, `origin` and `detail`
+- `summary`: every status, with 0 when empty
+- `ignored`: `duplicates`, `web_links` and `empty_inputs`
+- `interrupted` and `warnings`
+- `error`: `null`, or `{"kind": "usage" | "connection" | "auth" | "nothing_found" |
+  "interrupted", "message": …}`
+
+`--check --json` prints `{"check": {"url", "version", "webapi_version", "user"}, "error":
+null}`, or `"check": null` with the error.
+
+## 12. Recipes
+
+**Add whatever is on the clipboard, after a look:**
+
+```bash
+qbfeed -i --clipboard
+```
+
+**A short alias** (put it in `~/.zshrc` or `~/.bashrc`):
+
+```bash
+alias qadd='qbfeed -i --clipboard --tags inbox'
+```
+
+**Process a folder of text files, then file them away by result:**
+
+```bash
+mkdir -p inbox/done inbox/failed
+for f in inbox/*.txt; do
+  qbfeed -q "$f"
+  case $? in
+    0|4) mv "$f" inbox/done/ ;;      # added, or nothing in it
+    *)   mv "$f" inbox/failed/ ;;
+  esac
+done
+```
+
+**Only count what was found** (no network):
+
+```bash
+qbfeed --offline --json notes.md | jq '.summary.would_add'
+```
+
+**An indexer that uses plain `link` fields:**
+
+```bash
+qbfeed -n --any-url results.json
+```
+
+Preview first, because `--any-url` accepts *every* web link in the input.
+
+## 13. Troubleshooting
+
+| You see | What to do |
+|---|---|
+| `cannot reach qBittorrent at …: nothing is listening at localhost:8080.` | The Web UI is off, or on another port. The line below says what to check; recheck step 3 and the `url` setting. |
+| `cannot reach qBittorrent at …: the host name … was not found.` | A typo in the host, or the machine is off the network. |
+| `--url must be an http:// or https:// address` | Write the address in full, e.g. `http://localhost:8080` (`localhost:8080` also works). |
+| `qBittorrent asks for a login.` | No credentials and no localhost bypass. Do step 4. |
+| `no password set for user "admin".` | You set a username but no password. Add `QBT_PASSWORD`, or `password_command` in the config file. |
+| `qBittorrent rejected the password for user "admin" (from QBT_PASSWORD).` | Wrong password from the named source. Log in to the Web UI in a browser to check it. |
+| `password_command exited with status 1: …` | The command failed; the text after the colon is its own message. Run it by hand to see more. |
+| `qBittorrent banned this IP after too many failed logins.` | Wait for the ban to end (qBittorrent's Web UI settings set the length), or restart qBittorrent. |
+| `warning: did not check what qBittorrent already has: …` | The preview listed everything but couldn't ask qBittorrent; fix the connection or use `--offline`. |
+| `no torrents found in …, read as …` | The message says why: no links, magnets without a hash, or web links that don't look like torrents (preview with `-n --any-url`). |
+| `stdin was empty` | Nothing was piped in. Pipe text, pass a file, or use `--clipboard`. |
+| `stdin is not valid JSON (line 1, column 1: …)` | You forced `-f json` on something that isn't JSON. Leave out `-f`. |
+| `unknown setting "pasword" … (did you mean "password"?)` | A typo in the config file. That setting has no effect until it's fixed. |
+| `… holds a password and other users can read it` | `chmod 600 ~/.config/qbfeed/config.toml` |
+| `invalid  broken.torrent` / `the torrent file is damaged` | That file is damaged or isn't a torrent. Download it again. |
+| `queued` torrents never appear | qBittorrent couldn't download the `.torrent` file. See qBittorrent's log (View → Log). |
+| A torrent landed in the wrong folder | A `save_path` in the input beats `--save-path`. Check with `-n --json`. |
+| `internal error: …` | A bug in qbfeed. Please report it with the line shown. |
+
+## 14. Command reference
+
+This is the output of `qbfeed --help` (a test keeps it in step with the program):
+
+<!-- help:start -->
+```text
+usage: qbfeed [-h] [-c] [-f FORMAT] [--any-url] [--category NAME] [--tags A,B] [--save-path DIR]
+              [--paused | --no-paused] [-n] [--offline] [-i] [--url URL] [--username NAME]
+              [--config FILE] [--timeout SECONDS] [--no-dedupe] [--check] [--json] [-q] [-V]
+              [INPUT ...]
+
+Find magnet links, .torrent links, info hashes and .torrent files in any text
+(JSON, CSV, RSS, Markdown, HTML, chat messages, plain text) and add them to
+qBittorrent through its Web UI. Also: 'qbfeed web' (browser) and 'qbfeed tui'.
+
+options:
+  -h, --help            show this help message and exit
+
+input:
+  INPUT                 files to read; '-' reads stdin (paste, then Ctrl-D); .torrent files are
+                        uploaded
+  -c, --clipboard       read the system clipboard
+  -f FORMAT, --format FORMAT
+                        auto (default), json, jsonl, csv, xml (RSS/Atom), toml, or text (Markdown,
+                        HTML, chat, anything)
+  --any-url             treat every http(s) link as a torrent link (preview first)
+
+torrent options (override the config defaults; values in the input win):
+  --category NAME       qBittorrent category ('' for none)
+  --tags A,B            comma-separated tags ('' for none)
+  --save-path DIR       download folder (turns off automatic management)
+  --paused, --no-paused
+                        add torrents stopped (--no-paused overrides the config)
+
+preview and confirm:
+  -n, --dry-run         show what would be added; asks qBittorrent what it already has when it can
+  --offline             preview without contacting qBittorrent at all
+  -i, --confirm         show the list and ask before adding
+
+qBittorrent:
+  --url URL             Web UI address (env QBT_URL; default http://localhost:8080)
+  --username NAME       Web UI user (env QBT_USERNAME)
+  --config FILE         config file (env QBFEED_CONFIG)
+  --timeout SECONDS     seconds to wait for each answer (default 15)
+  --no-dedupe           don't ask qBittorrent which torrents it already has
+  --check               test the connection, print versions and exit
+
+output:
+  --json                one JSON object, for scripts
+  -q, --quiet           only print problems and the summary
+  -V, --version         show program's version number and exit
+
+examples:
+  pbpaste | qbfeed -n                  preview what is on the clipboard
+  qbfeed -i --clipboard                show the list, ask, then add
+  qbfeed -                             paste or type, then press Ctrl-D
+  qbfeed results.json --category linux --paused
+  qbfeed ~/Downloads/*.torrent
+  qbfeed --check                       test the connection
+  qbfeed web                           open the browser interface
+  qbfeed tui                           open the terminal interface
+
+password:
+  set QBT_PASSWORD, or put password_command in ~/.config/qbfeed/config.toml
+  (never as a flag)
+
+exit codes:
+  0    every torrent was added, queued or already there
+  1    at least one torrent failed, or a .torrent file was invalid
+  2    usage or settings error
+  3    qBittorrent could not be reached, or refused the login
+  4    no torrents found in the input
+  70   internal error (please report it)
+  130  interrupted (Ctrl-C)
+
+guide: https://github.com/aldoruizluna/qbfeed/blob/main/docs/GUIDE.md
+issues: https://github.com/aldoruizluna/qbfeed/issues
+```
+<!-- help:end -->
+
+## 15. The browser interface
+
+```bash
+qbfeed web
+```
+
+This starts a small server on this computer and opens it in your browser at
+`http://127.0.0.1:8765/`. It needs nothing beyond Python and uses the same settings as
+the CLI (`--url`, `--username`, `--config`, the environment variables and the config
+file). Press Ctrl-C in the terminal to stop it.
+
+- **Add** — paste anything, drop `.torrent` files, or press **Try an example**. Press
+  **Find torrents** (⌘↵ or Ctrl+↵). Every torrent is listed with its stamp: `would add`,
+  `exists` (already in qBittorrent, unticked) or `invalid`. Tick or untick rows, pick a
+  category from qBittorrent's own list, edit tags, and open **Details** (or press `e`)
+  for the save path, paused and the name qBittorrent shows. The Add bar at the bottom
+  always shows how many are selected, their size against qBittorrent's free space, and
+  the **Add** button. As qBittorrent answers, each row is stamped (`added · 15 Dec 14:02`,
+  `queued`, `failed` with the reason). **Stop** (or Esc) leaves the rest `not sent`.
+- **Watching** — what you added from this page, with progress, state, speed and time
+  left, refreshed every 2 seconds while the tab is open.
+- **History** — past batches from this page and from `qbfeed tui`, newest first: what was
+  added and what failed. **Load again** puts a batch back on the Add tab; **Delete** and
+  **Forget all history** remove them. The history lives in
+  `~/.local/state/qbfeed/history.jsonl`, readable only by you.
+- **Settings** — the qBittorrent address, login, version, default save path and free
+  space, a **Test connection** button, and where to change things.
+
+Keys on the Add tab: `j`/`k` or the arrow keys move, Space ticks, `e` opens details, `a`
+selects every new torrent, `?` lists the keys.
+
+**Safety.** The page listens on 127.0.0.1 only. It refuses requests addressed to any
+other host name and requests from other websites, and the qBittorrent password never
+reaches the browser. Sources stay on the server until you press **Show source**. Text you
+paste is never used to read files on this computer.
+
+**From a phone on your network.** Set a web password once, then start with `--lan`:
+
+```bash
+qbfeed web --set-password
+```
+
+```bash
+qbfeed web --lan
+```
+
+It prints the address to open on the phone, which then asks for that password (stored
+in the config file as a salted hash; five wrong tries lock the login for a minute).
+Traffic on the network is not encrypted unless you give a certificate with `--cert`
+and `--key`. Other options: `--port`, `--no-open`.
+
+## 16. The terminal interface
+
+TERMINAL-INTERFACE-PLACEHOLDER
+
+## Use it responsibly
+
+qbfeed adds whatever torrents its input contains. Use it only for content you have the
+right to download and share.

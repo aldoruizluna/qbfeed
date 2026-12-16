@@ -22,12 +22,18 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+tui = ["textual>=8.0"]
+
 [project.urls]
 Homepage = "https://github.com/aldoruizluna/qbfeed"
 Issues = "https://github.com/aldoruizluna/qbfeed/issues"
 
 [project.scripts]
 qbfeed = "qbfeed.cli:run"
+
+[tool.setuptools.package-data]
+"qbfeed.web" = ["static/*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "qbfeed.__version__" }

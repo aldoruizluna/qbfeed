@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | v0.1 implemented |
+| Status | v0.2 implemented: CLI (two impeccable critique rounds), browser interface, terminal interface |
 | Owner | @aldoruizluna |
 | Last updated | 2026-12-15 |
 
@@ -85,7 +85,7 @@ home server or a seedbox, and is comfortable in a terminal.
 | ID | Requirement |
 |---|---|
 | FR-10 | `--format auto` (the default) tries, in order: JSON → JSON Lines → XML → CSV/TSV (needs a recognised header) → TOML → text. The first parser that yields at least one torrent wins. |
-| FR-11 | `--format` can force `json`, `jsonl`, `csv`, `xml`, `toml` or `text`. A forced format that fails to parse is an error, not a silent fallback. |
+| FR-11 | `--format` can force `json`, `jsonl`, `csv`, `xml`, `toml` or `text`. A forced format that fails to parse is an error, not a silent fallback. The error names the input, says where parsing failed (line and column where known), and suggests leaving out `-f`. |
 | FR-12 | In text mode, Markdown fenced code blocks are parsed separately with auto-detection (the language hint is used first), so a JSON block inside a chat message keeps its metadata. Text outside the blocks is scanned line by line. |
 | FR-13 | XML that declares a DTD or entities (`<!DOCTYPE`, `<!ENTITY`) is never handed to the XML parser. It is scanned as text instead, which also covers HTML pages. |
 
@@ -125,7 +125,7 @@ home server or a seedbox, and is comfortable in a terminal.
 | ID | Requirement |
 |---|---|
 | FR-50 | Items are deduplicated within one run by info hash, or by normalised source when the hash is unknown. |
-| FR-51 | Before adding, qbfeed asks qBittorrent (`torrents/info?hashes=…`) which hashes it already has and reports those as `exists` without re-adding them. `--no-dedupe` skips this check. |
+| FR-51 | Before adding, and during a `-n` preview, qbfeed asks qBittorrent (`torrents/info?hashes=…`) which hashes it already has and reports those as `exists` without re-adding them. `--no-dedupe` skips this check. The preview waits at most 3 s and says so if it couldn't check. |
 | FR-52 | The info hash of a `.torrent` file is computed locally (SHA-1 of the bencoded `info` dictionary, for v1 and hybrid torrents). |
 
 ### 5.7 qBittorrent connection
@@ -135,19 +135,45 @@ home server or a seedbox, and is comfortable in a terminal.
 | FR-60 | Settings are resolved in this order: CLI flag → environment (`QBT_URL`, `QBT_USERNAME`, `QBT_PASSWORD`) → config file → default (`http://localhost:8080`). |
 | FR-61 | The config file is `$QBFEED_CONFIG` or `~/.config/qbfeed/config.toml` (`$XDG_CONFIG_HOME` is respected). It can hold `password` or `password_command`, a command whose stdout is the password (e.g. a keychain lookup). The command runs without a shell. |
 | FR-62 | The password is never accepted as a command-line flag. qbfeed warns when a config file that holds a password can be read by group or others. |
-| FR-63 | When a username is set, qbfeed logs in through `auth/login` and keeps the session cookie. Without a username it relies on qBittorrent's localhost or subnet auth bypass. A 403 in that case explains how to set credentials. |
+| FR-63 | When a username is set, qbfeed logs in through `auth/login` and keeps the session cookie. Without a username it relies on qBittorrent's localhost or subnet auth bypass. A 403 in that case explains how to set credentials. A username with no password is reported as exactly that, before any request. The password, including `password_command`, is only resolved when a request needs it. |
 | FR-64 | Every request sends a `Referer` equal to the base URL, to satisfy qBittorrent's CSRF check. |
 | FR-65 | Both `torrents/add` response styles are understood: the legacy `Ok.`/`Fails.`/415 and WebAPI ≥ 2.14 JSON with 200/202/409. A 202 with `pending_count` is reported as `queued`. |
-| FR-66 | `--check` logs in and prints the qBittorrent and WebAPI versions without reading any input. |
+| FR-66 | `--check` logs in and prints the qBittorrent and WebAPI versions. It refuses inputs. |
+| FR-67 | Before the first add, qbfeed checks the connection once. If qBittorrent can't be reached, it prints one plain-language error (nothing listening, no answer within the timeout, host not found, certificate not trusted) and lists every torrent as `not sent`. |
+| FR-68 | URL, timeout and every config value are validated when settings load. A bad value is a usage error with exit 2, never a traceback. Unknown config keys produce a warning with the closest valid name. |
 
 ### 5.8 Output and exit codes
 
 | ID | Requirement |
 |---|---|
-| FR-70 | Human output prints one line per torrent: status (`added`, `queued`, `exists`, `failed`, `would add`), display name and options, followed by a summary line. |
-| FR-71 | URL query strings, which can hold private tracker passkeys, are hidden in human output. `--json` prints the full machine-readable result. |
-| FR-72 | Exit codes: `0` success, `1` at least one torrent failed, `2` usage error or no torrents found, `3` cannot reach or authenticate to qBittorrent. |
-| FR-73 | `--dry-run` parses and prints without any network access. |
+| FR-70 | Human output prints a header (count, format as a person would name it, options shared by every torrent), then one line per torrent **as it is sent**: status (`added`, `queued`, `exists`, `failed`, `not sent`, `would add`), display name and any options that differ. A reason goes on an indented second line. An `Ignored:` line counts duplicates, skipped web links and inputs that held nothing. A summary line closes the run, using the same word for each state. |
+| FR-71 | URL query strings, which can hold private tracker passkeys, are hidden in human output. `.torrent` links are shown by file name, and nameless hashes are shortened. `--json` prints exactly one object per run, errors included (`error: {kind, message}`), with every status key in `summary`. |
+| FR-72 | Exit codes: `0` success; `1` at least one torrent failed (an invalid `.torrent` argument counts); `2` usage or settings error; `3` cannot reach or authenticate to qBittorrent; `4` no torrents found; `130` interrupted. |
+| FR-73 | `-n/--dry-run` adds nothing; it asks qBittorrent read-only which torrents it already has. `--offline` makes no network access at all. |
+| FR-74 | `-i/--confirm` shows the preview, asks `Add N torrents to qBittorrent at URL? [y/N]` on the terminal (works with piped input), and adds only on `y`. |
+| FR-75 | Ctrl-C during sending prints which torrents were added, failed and not sent, then exits 130. |
+| FR-76 | Status words are coloured only on a terminal, and never when `NO_COLOR` is set. Output that the terminal can't encode falls back to ASCII instead of crashing. |
+
+### 5.9 Browser interface (`qbfeed web`)
+
+| ID | Requirement |
+|---|---|
+| FR-80 | `qbfeed web` serves a page from the standard library at `http://127.0.0.1:8765/` (next free port if taken) and opens it. Tabs: Add, Watching, History, Settings. |
+| FR-81 | Add: paste text, drop or choose `.torrent` files, or load a legal example; Find lists every torrent with its stamp (`would add`, `exists` unticked, `invalid`). Per torrent: include, category from qBittorrent's list, tags, and in Details save path, paused and the name in qBittorrent. |
+| FR-82 | The Add bar is always in view: selected count, selected size against qBittorrent's free space (warns before overflow, counts unknown sizes), Add paused, and the primary Add button. Adding stamps each row as qBittorrent answers; Stop leaves the rest `not sent`. |
+| FR-83 | Watching polls the torrents added from the page every 2 s while visible: progress, state in words, speed, time left, size. |
+| FR-84 | History lists past batches (from the page and the TUI) with counts; a batch can be expanded, loaded again, deleted, or all history forgotten. History is a local file readable only by the user. |
+| FR-85 | Settings shows the qBittorrent address, login, version, default save path, free space, defaults and where to change them, with Test connection. |
+| FR-86 | Security: loopback only by default; requests naming another host are refused (DNS rebinding); every POST needs the page's token and a same-origin request; strict CSP; no request logging; the qBittorrent password never reaches the browser; sources stay on the server until asked for; pasted text never reads local files. |
+| FR-87 | `--lan` listens on the network only after `qbfeed web --set-password` (PBKDF2-SHA256, 600 000 rounds); session cookie HttpOnly and SameSite=Strict (Secure with `--cert`/`--key`); five wrong passwords lock the login for 60 s. |
+| FR-88 | Design: the "library circulation desk" direction (`.impeccable/surfaces/`, `DESIGN.md`): status stamps with one frame form per state, the stamp landing in two frames, light and dark, WCAG 2.2 AA, keyboard (j/k, Space, e, a, ?), phone layout with the Add bar fixed to the bottom. |
+
+### 5.10 Terminal interface (`qbfeed tui`)
+
+| ID | Requirement |
+|---|---|
+| FR-90 | `qbfeed tui` offers the same four tabs and the same capabilities as the browser interface, keyboard-first, built with Textual as the optional extra `qbfeed[tui]`. Without Textual, `qbfeed tui` says how to install it. |
+| FR-91 | It shares the engine, the vocabulary and the history with the CLI and the browser interface, and renders the same direction in the terminal (stamp frames readable without colour, `NO_COLOR` honoured). |
 
 ## 6. Non-functional requirements
 
@@ -162,35 +188,8 @@ home server or a seedbox, and is comfortable in a terminal.
 
 ## 7. CLI specification
 
-```text
-qbfeed [INPUT ...] [options]
-
-Input:
-  INPUT                 files to read; '-' for stdin; .torrent files are uploaded as-is
-  -c, --clipboard       read the system clipboard
-  -f, --format FMT      auto|json|jsonl|csv|xml|toml|text (default: auto)
-      --any-url         treat every http(s) URL as a torrent URL
-
-Torrent options (defaults; per-record values win):
-      --category NAME
-      --tags a,b
-      --save-path PATH
-      --paused          add in stopped/paused state
-
-qBittorrent:
-      --url URL         Web UI base URL (env QBT_URL)
-      --username NAME   (env QBT_USERNAME; password via QBT_PASSWORD or config)
-      --config PATH     config file (env QBFEED_CONFIG)
-      --timeout SEC     per-request timeout (default 15)
-      --no-dedupe       don't ask qBittorrent which torrents already exist
-      --check           test the connection and print versions
-
-Output:
-  -n, --dry-run         show what would be added; no network
-      --json            machine-readable output
-  -q, --quiet           only print failures and the summary
-  -V, --version
-```
+`qbfeed --help` is the specification; [GUIDE §14](GUIDE.md#14-command-reference) quotes it
+word for word, and a test fails if the two drift apart.
 
 ## 8. Architecture
 
@@ -207,15 +206,19 @@ inputs ──► cli.gather_inputs ──► extract.extract(text) ──► lis
 
 | Module | Responsibility |
 |---|---|
-| `models.py` | `Item` and `Meta` dataclasses |
-| `links.py` | regexes, trimming, magnet parsing, base32→hex, hash→magnet |
-| `bencode.py` | bounded bencode reader, info hash and name of a `.torrent` |
+| `models.py` | `Item` and `Meta`, sizes, display names |
+| `links.py` | regexes, trimming, magnet parsing (incl. `xl`), base32→hex, hash→magnet |
+| `bencode.py` | bounded bencode reader: info hash, name and size of a `.torrent` |
 | `extract.py` | format detection, record walking, text scanning, dedupe |
-| `client.py` | qBittorrent WebAPI v2 client (login, versions, info, add) |
-| `config.py` | settings resolution, `password_command`, permission warning |
-| `cli.py` | argument parsing, inputs, orchestration, output, exit codes |
+| `client.py` | qBittorrent WebAPI v2 client; errors carry a short reason and a next step |
+| `config.py` | settings resolution and validation, `password_command`, `[web]` password hash |
+| `engine.py` | shared by every surface: `find()` over sources, `Session` (connect, existing, add, categories, tags, free space, torrents) |
+| `history.py` | local history of batches (JSON Lines, mode 600) |
+| `cli.py` | arguments, the report, preview/confirm, exit codes |
+| `web/` | the standard-library server and its page (`static/index.html`, `app.css`, `app.js`) |
+| `tui.py` | the Textual application |
 
-## 9. Acceptance criteria (v0.1)
+## 9. Acceptance criteria
 
 1. Each of UC-1 to UC-7 is covered by an automated test against the fake server.
 2. A Jackett-style and a Prowlarr-style JSON result produce one torrent per result,
@@ -225,16 +228,21 @@ inputs ──► cli.gather_inputs ──► extract.extract(text) ──► lis
 4. A 40-hex commit SHA inside a sentence is not picked up. A hash alone on a line is.
 5. Against the legacy (`Ok.`) and the 2.14 JSON fake server styles, adds report the
    right `added`/`queued`/`failed` status, and auth failures exit with code 3.
-6. `--dry-run` makes no network connection.
+6. `--offline` makes no network connection; `-n` asks qBittorrent read-only and still
+   lists everything when it can't.
 7. CI passes on Python 3.11, 3.12 and 3.13 on Linux, macOS and Windows.
+8. The browser interface passes its server tests (host and token checks, find/add/watch/
+   history, network login and lockout) and an independent impeccable finish review.
+9. The terminal interface passes its Textual pilot tests and an impeccable review.
 
 ## 10. Roadmap
 
 | Version | Scope |
 |---|---|
-| v0.1 | Everything in §5. |
-| v0.2 | `qbfeed watch DIR`: process text files dropped into a folder, then move them to `done/` or `failed/`. Optional clipboard watcher. |
-| v0.3 | YAML input when PyYAML is installed (an optional extra). Per-run `--sequential`, `--first-last`, speed limits. A config profile for several qBittorrent instances. |
+| v0.1 | Everything in §5 except FR-67, FR-68 and FR-74 to FR-76. |
+| v0.2 | Two impeccable critique rounds on the CLI (24/40 → 28/40, then 35 more findings fixed), the shared engine, the browser interface and the terminal interface. |
+| v0.3 | `qbfeed watch DIR`: process text files dropped into a folder, then move them to `done/` or `failed/`. Optional clipboard watcher. |
+| v0.4 | YAML input when PyYAML is installed (an optional extra). Per-run `--sequential`, `--first-last`, speed limits. A config profile for several qBittorrent instances. |
 | Later | Browser bookmarklet or share-sheet shortcut that posts the selection to qbfeed. |
 
 ## 11. Risks and open questions
@@ -243,7 +251,7 @@ inputs ──► cli.gather_inputs ──► extract.extract(text) ──► lis
 |---|---|
 | Heuristics pick up a URL that is not a torrent | Generic URLs are only accepted in torrent-shaped records or with `--any-url`. `--dry-run` shows everything first. |
 | Heuristics miss a source's download link | `--any-url`, or `--format text` to scan the raw text. Add the key to the recognised list (one-line change). |
-| `.torrent` URLs cannot be checked for duplicates before adding | qBittorrent itself ignores a torrent it already has. qbfeed reports these as `added` or `queued`, because it cannot know in advance. |
+| `.torrent` URLs cannot be checked for duplicates before adding | qBittorrent itself ignores a torrent it already has. qbfeed reports these as `added` or `queued`, because it cannot know in advance; a refusal of a torrent qBittorrent turns out to have reads `exists`. |
 | Pending (202) adds may still fail inside qBittorrent | Reported as `queued`, not `added`. The final state is visible in qBittorrent's log. |
 | Private tracker passkeys in URLs | Hidden in human output. Never logged. |
 | Use for infringing content | qbfeed is a neutral transport, like qBittorrent's own "Add link" dialog. The README asks users to download only content they have the right to. |
