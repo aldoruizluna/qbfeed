@@ -731,19 +731,23 @@ file). Press Ctrl-C in the terminal to stop it.
   anywhere on the page** (text, JSON, CSV, RTF, Markdown, HTML or `.torrent`), which is
   read and searched straight away. **Choose files** does the same from a picker, which is
   how it works on a phone. Nothing downloads until you press **Add**. After Find the paste
-  card folds away so the list has the whole width; **Edit paste** brings it back.
+  card folds away so the list has the whole width; **Edit paste** brings it back, and
+  **New paste** brings it back empty.
   - **The list.** Every torrent and file link is a row with a sticker and its word:
     `would add` (the dashed outline of the star that lands when it is added; `not ticked`
     when you untick it), `held`,
     `exists` (already in qBittorrent, or a file of the same name and size already in the
     download folder), `problem` or `invalid`. A file row says which folder it goes to.
-    Rows that are already there leave the list for one line under it, **Already there**,
-    which opens to name them; the **Exists** chip shows them as rows. Sizes fill in a moment after Find:
+    Rows that are already there when you press Find leave the list for one line under it,
+    **Already there**, which opens to name them; the **Exists** chip shows them as rows,
+    and the **Listed** chip counts the rows the list shows. A row you have already seen
+    keeps its place even if it turns out to be there. Sizes fill in a moment after Find:
     qbfeed reads each `.torrent` link in memory (never saved) for its size and file list,
     and asks each file link for its size. A link that can't be read says why in red
     ("the server answered 404 Not Found") under a torn `problem` sticker, is unticked,
     sits under the **Problems** chip, and has **Try again**, which says when it last
-    asked. If you tick it anyway, the Add bar says so. Long names keep their end in view and give way in the middle.
+    asked. A link that is gone (404 or 410) can't be ticked until Try again reads it; any
+    other unreadable link can, and the Add bar says so. Long names keep their end in view and give way in the middle.
   - **Magnet sizes.** A magnet's size and files come from peers. **Get size** on its row,
     or **Get sizes for N magnets** above the list, puts each magnet into qBittorrent
     stopped until its file list arrives (qBittorrent 5 or later); its sticker turns to
@@ -805,8 +809,9 @@ file). Press Ctrl-C in the terminal to stop it.
   and when they were added; their stickers are always in the same order. A batch keeps
   what you gave it: the rows qBittorrent already had, and the rows you left out (unticked,
   or a link that could not be read), each with why. A filter box (`/`) narrows the list to
-  batches that hold a name. **Load again** asks first when the Add tab holds a list you
-  have not added yet. **Load again**
+  batches that hold a name, leading with the names that matched. **Load again** brings a
+  batch back with the category, tags and save path it was added with, and asks first only
+  when rows ticked on the Add tab would be lost. **Load again**
   puts a batch back on the Add tab; **Delete** and **Forget all history** remove them.
   The history lives in `~/.local/state/qbfeed/history.jsonl`, readable only by you.
 - **Settings**: the qBittorrent address, login, version, default save path and free

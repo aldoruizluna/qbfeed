@@ -261,6 +261,16 @@ class ChooseWebTest(WebTestCase):
         )
         self.assertTrue(kept["gone.iso"]["detail"].startswith("not read: the server answered 404"))
 
+    def test_watching_shows_when_add_was_pressed_and_undo_keeps_it(self):
+        batch_id, row_id, _ = self.hold_and_wait(magnet(HASH_A, "Big+Buck+Bunny") + "\n")
+        self.fake.state.torrents[HASH_A]["added_on"] = 1_000  # when qBittorrent first saw it
+        self.call("POST", "/api/add", {"batch": batch_id, "id": row_id})
+        added = self.call("GET", "/api/watch")[1]["torrents"][0]["added_on"]
+        self.assertGreater(added, 1_000)
+        self.call("POST", "/api/torrents/remove", {"hashes": [HASH_A]})
+        self.call("POST", "/api/torrents/readd", {"hash": HASH_A})
+        self.assertEqual(self.call("GET", "/api/watch")[1]["torrents"][0]["added_on"], added)
+
     def test_watching_controls_only_reach_torrents_added_here(self):
         text = magnet(HASH_A, "Big+Buck+Bunny") + "\n"
         batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]

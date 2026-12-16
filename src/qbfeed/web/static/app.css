@@ -299,6 +299,9 @@ dialog h2:focus { outline: none; }
 }
 .density:hover { background: rgba(255, 255, 255, 0.4); }
 .density[aria-pressed=true] { background: var(--panel); color: var(--ink); border-color: transparent; }
+@media (prefers-color-scheme: dark) {
+  .tabs a:hover, .density:hover { background: rgba(10, 6, 24, 0.45); }
+}
 .conn { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--bar-ink); text-decoration: none; min-width: 0; }
 .conn #conn-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conn #conn-free { white-space: nowrap; }
@@ -564,7 +567,7 @@ tr.more > td > * { background: var(--panel-2); }
 
 /* ---------- Watching ---------- */
 
-.watch-notice { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--wash); font-weight: 700; font-size: 14px; }
+.watch-notice { display: flex; align-items: center; gap: 12px; padding: 0 2px 0 12px; margin-left: auto; border-radius: 12px; background: var(--panel); color: var(--ink); font-weight: 700; font-size: 14px; }
 .watch-notice > span { flex: 1; min-width: 0; }
 .watch-notice.bad { background: var(--bad-wash); color: var(--bad); }
 .watch .c-prog { width: 180px; }
@@ -669,6 +672,10 @@ body.dropping .drop-veil { display: flex; }
   body.compact .c-status .note { display: inline-flex; align-items: baseline; gap: 8px; max-width: calc(100% - 112px); margin: 0 0 0 8px; vertical-align: baseline; }
   body.compact .c-status .note .row-acts { order: -1; flex: none; margin: 0; }
   body.compact .c-status .note .detail { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  body.compact tr.row:is(.problem, .held) .c-status { white-space: normal; }
+  body.compact tr.row:is(.problem, .held) .c-status .note { display: flex; flex-wrap: wrap; max-width: none; margin: 2px 0 0; }
+  body.compact tr.row:is(.problem, .held) .c-status .note .row-acts { order: 1; }
+  body.compact tr.row:is(.problem, .held) .c-status .note .detail { white-space: normal; overflow: visible; }
   body.compact .size-of { display: none; } /* the whole size is in the cell's hover text */
 }
 
@@ -693,7 +700,8 @@ body.dropping .drop-veil { display: flex; }
   .conn { margin-left: auto; }
   .tabs { order: 3; width: 100%; gap: 2px; padding-bottom: 8px; justify-content: space-between; }
   .tabs a { padding: 0 9px; height: 36px; font-size: 15px; }
-  .list-tools .chips, #fetch-note { display: none !important; }
+  .list-tools .chips { display: none !important; }
+  #fetch-note { flex-basis: 100%; }
   #watch-clear { display: none !important; }
   #watch-bulk:not(.idle) {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; border-radius: 18px 18px 0 0;
@@ -724,6 +732,8 @@ body.dropping .drop-veil { display: flex; }
   .phone-tools .check { font-weight: 700; }
   .phone-tools select { min-height: 32px; border-radius: 999px; font-size: 14px; padding: 2px 28px 2px 12px; }
   .bulk-more { display: inline; margin-left: auto; }
+  .bulk-done { display: none; }
+  .found .c-inc { cursor: pointer; }
   #bulk-count, #watch-bulk-count { min-width: 0; }
   .bulk.idle .bulk-more { display: none; }
   .bulk:not(.open) .bulk-fields { display: none; }
@@ -790,19 +800,16 @@ body.dropping .drop-veil { display: flex; }
   .watch, .watch tbody { display: block; }
   .watch tbody tr {
     display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 10px; margin: 8px 0; padding: 10px 10px 10px 4px;
-    grid-template-areas: "inc name name name" "inc prog prog prog" "inc down eta size" "inc state state act";
+    grid-auto-flow: row;
     border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--row-shadow);
   }
-  .watch tbody td.c-name { grid-area: name; }
-  .watch tbody td.c-prog { grid-area: prog; }
-  .watch tbody td.c-down { grid-area: down; }
-  .watch tbody td.c-eta { grid-area: eta; }
-  .watch tbody td.c-size { grid-area: size; }
-  .watch tbody td.c-state { grid-area: state; align-self: center; }
-  .watch tbody td.c-act { grid-area: act; justify-self: end; align-self: center; }
+  .watch tbody td.c-name { grid-column: 2 / -1; grid-row: 1; }
+  .watch tbody td.c-prog { grid-column: 2 / -1; grid-row: 2; }
+  .watch tbody td.c-state { grid-column: 2 / 4; grid-row: 4; align-self: center; }
+  .watch tbody td.c-act { grid-column: 4; grid-row: 4; justify-self: end; align-self: center; }
   .watch tbody tr.focus:focus-within { background: var(--wash); border-color: var(--focus); }
   .watch tbody td { display: block; padding: 0; border: 0 !important; border-radius: 0 !important; box-shadow: none; background: none !important; text-align: left !important; width: auto !important; }
-  .watch tbody td.c-inc { grid-area: inc; display: flex; justify-content: center; padding-top: 2px; }
+  .watch tbody td.c-inc { grid-column: 1; grid-row: 1 / span 4; display: flex; justify-content: center; padding-top: 2px; }
   .watch tbody td[data-label]::before { content: attr(data-label) " "; font-size: 12px; font-weight: 800; color: var(--mute); display: block; }
   .watch td.c-prog[data-label]::before { display: none; }
   .watch tbody td.c-up, .watch tbody td.c-added { display: none; }

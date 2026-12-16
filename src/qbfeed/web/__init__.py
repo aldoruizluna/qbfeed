@@ -137,6 +137,7 @@ class State:
         self.sources: dict[str, Item] = {}  # info hash -> what was added, so Remove can be undone
         self.skips: dict[str, set[str]] = {}  # info hash -> the files left out when it was added
         self.stopped_at_removal: dict[str, bool] = {}  # info hash -> it was stopped when removed
+        self.added_before_removal: dict[str, float] = {}  # info hash -> when it was first added
         self.link_adds: list[float] = []  # when link-based torrents were sent (hash unknown)
         self.lock = threading.RLock()  # one conversation with qBittorrent at a time
         self.record_lock = threading.Lock()  # a batch reaches the history once
@@ -831,6 +832,7 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
             item = state.sources.get(info_hash)
             if item is None:
                 raise HTTPError(404, "that torrent can no longer be added again from here")
+            first_added = state.added_before_removal.pop(info_hash, time.time())
             if state.stopped_at_removal.pop(info_hash, False):  # it comes back as it was
                 item = replace(item, meta=replace(item.meta, paused=True))
             skip = state.skips.get(info_hash, set())
@@ -844,7 +846,7 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     state.session = Session(state.settings)
                     raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc
             if outcome.status in ("added", "queued", "exists"):
-                state.watch(info_hash, time.time())
+                state.watch(info_hash, first_added)  # its place on Watching is kept
             self.send_json(200, {"status": outcome.status, "detail": outcome.detail})
 
         def torrents_action(self, action: str) -> None:
@@ -868,6 +870,7 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc
             if action == "remove":
                 for info_hash in hashes:
+                    state.added_before_removal[info_hash] = state.added.get(info_hash, time.time())
                     state.unwatch(info_hash)
             self.send_json(200, {"ok": True, "hashes": hashes})
 
@@ -917,14 +920,14 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
 
         def api_watch(self) -> None:
             with state.lock:
+                # Magnets held for their file lists are not added yet: never listed.
+                held = {h for b in state.batches.values() for h in b.held.values()}
                 try:
-                    hashes = list(state.added)
+                    hashes = [h for h in state.added if h not in held]
                     torrents = state.session.torrents(hashes)
                     if state.link_adds:
                         seen = {t.get("hash") for t in torrents}
                         recent = state.session.added_since(min(state.link_adds))
-                        # Magnets held for their file lists are not added yet: never listed.
-                        held = {h for b in state.batches.values() for h in b.held.values()}
                         torrents += [
                             t
                             for t in recent
@@ -935,6 +938,11 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc
             fields = ("hash", "name", "progress", "dlspeed", "upspeed", "eta", "state", "size")
             rows = [{k: t.get(k) for k in (*fields, "category", "added_on")} for t in torrents]
+            for (
+                row
+            ) in rows:  # added means when Add was pressed here, not when qBittorrent first saw it
+                if row.get("hash") in state.added:
+                    row["added_on"] = int(state.added[row["hash"]])
             for row in rows:
                 row["kind"] = "torrent"
             for job in state.downloads.snapshot():

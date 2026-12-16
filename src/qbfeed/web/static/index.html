@@ -84,6 +84,7 @@
           <h2 id="list-title" tabindex="-1">Nothing found yet</h2>
           <p class="meta" id="list-meta"></p>
           <button type="button" class="link" id="paste-edit" hidden>Edit paste</button>
+          <button type="button" class="link" id="paste-new" hidden>New paste</button>
           <div class="filter" id="list-filter-wrap" hidden>
             <label class="sr-only" for="list-filter">Filter by name</label>
             <input id="list-filter" type="search" placeholder="Filter by name  /" autocomplete="off">
@@ -100,7 +101,7 @@
           <label class="sr-only" for="phone-show">Show</label>
           <select id="phone-show"></select>
           <label class="sr-only" for="phone-sort">Sort</label>
-          <select id="phone-sort"><option value="">Order: as found</option><option value="name">Order: name</option><option value="size">Order: largest first</option></select>
+          <select id="phone-sort"><option value="">Found order</option><option value="name">By name</option><option value="size">Largest first</option></select>
         </div>
         <div class="bulk" id="bulk" role="group" aria-label="Change the ticked torrents together" hidden>
           <span id="bulk-count"></span>
@@ -182,8 +183,8 @@
           <button type="button" class="btn quiet small" id="watch-stop">Stop</button>
           <button type="button" class="btn quiet small remove" id="watch-remove">Remove</button>
           <button type="button" class="link" id="watch-clear">Untick all</button>
+          <div class="watch-notice" id="watch-notice" role="status" hidden></div>
         </div>
-        <div class="watch-notice" id="watch-notice" role="status" hidden></div>
       </div>
       <div class="sheet">
       <div class="empty" id="watch-empty"><p class="empty-title">Nothing to watch yet.</p><p>Torrents and files you add from this page show up here with their progress, and stay here when qbfeed restarts.</p></div>
@@ -236,7 +237,8 @@
           <input id="s-save" class="mono" list="path-list" autocomplete="off">
           <label class="check"><input type="checkbox" id="s-paused"> <span id="s-paused-label">Add torrents stopped</span></label>
           <label for="s-dir">Folder for links to files</label>
-          <input id="s-dir" class="mono" autocomplete="off" placeholder="~/Downloads">
+          <input id="s-dir" class="mono" autocomplete="off" placeholder="default: ~/Downloads">
+          <p class="hint" id="s-dir-note"></p>
           <p class="hint">qbfeed saves links to files (an .iso, .zip, .mp4, .pdf…) here itself; qBittorrent only handles torrents.</p>
           <div class="form-actions">
             <button class="btn primary" type="submit" id="s-submit"><span class="label">Save settings</span></button>
@@ -290,6 +292,7 @@
     <h3>Stickers</h3>
     <dl class="keys stamps-legend">
       <dt><span class="stamp would_add"><span class="w">Would add</span></span></dt><dd>Not added yet. Ticked rows are added when you press Add.</dd>
+      <dt><span class="stamp unticked"><span class="w">Not ticked</span></span></dt><dd>Left out: it stays out when you press Add.</dd>
       <dt><span class="stamp held"><span class="w">Held</span></span></dt><dd>Waiting in qBittorrent, stopped, so its size and files can be read. It starts when you add it, and is taken back out if you don't.</dd>
       <dt><span class="stamp added"><span class="w">Added</span></span></dt><dd>qBittorrent accepted it.</dd>
       <dt><span class="stamp queued"><span class="w">Queued</span></span></dt><dd>Accepted; qBittorrent is still getting its details.</dd>

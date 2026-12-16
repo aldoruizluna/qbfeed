@@ -16,7 +16,7 @@ const SENDING_AT_LEAST = 900; // ms the sticker being placed stays in view, so t
 const LABELS = {
   would_add: "Would add", held: "Held", added: "Added", saved: "Saved", queued: "Queued", exists: "Exists",
   failed: "Failed", invalid: "Invalid", not_sent: "Not sent", sending: "Sending", downloading: "Downloading",
-  problem: "Problem", unticked: "Not ticked",
+  problem: "Problem", unticked: "Not ticked", reading: "Reading",
 };
 const MEANING = {
   would_add: "Not added yet. Ticked rows are added when you press Add.",
@@ -32,6 +32,7 @@ const MEANING = {
   downloading: "qbfeed is downloading it.",
   problem: "This link couldn't be read; the reason is under it. Try again reads it again. Ticked, it is still sent as it is.",
   unticked: "Not ticked: it stays out when you press Add. Tick it to add it.",
+  reading: "Reading the link again.",
 };
 // One silhouette per state, so a state reads by its shape as well as its word and colour.
 const SHAPES = {
@@ -58,10 +59,11 @@ const SHAPES = {
 };
 SHAPES.problem = SHAPES.failed; // can't be read yet: torn, like a refusal
 SHAPES.unticked = SHAPES.would_add; // the same empty outline, quieter: it stays out
+SHAPES.reading = SHAPES.queued; // the cloud of something on its way
 const OPEN_FRAME = new Set(["would_add", "not_sent", "unticked"]); // drawn as an outline, not a sticker
 const STAMP_ORDER = ["added", "queued", "saved", "downloading", "exists", "held", "would_add", "not_sent", "failed", "invalid"];
 const CHIPS = [
-  ["all", "All", null],
+  ["all", "Listed", null],
   ["would_add", "Would add", ["would_add", "held"]],
   ["sent", "Added", ["added", "queued", "sending"]],
   ["saved", "Saved", ["saved", "downloading"]],
@@ -290,11 +292,12 @@ function showBanner(title, hint) {
 
 function hideBanner() { $("#banner").hidden = true; }
 
-function confirmDialog(title, text, action) {
+function confirmDialog(title, text, action, kind = "danger") {
   const dialog = $("#confirm");
   $("#confirm-title").textContent = title;
   $("#confirm-text").textContent = text;
   $("#confirm-ok").textContent = action;
+  $("#confirm-ok").className = `btn ${kind}`; // red only for what can't be taken back
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
@@ -543,14 +546,14 @@ function fillDefaults() {
   $("#tag-list").replaceChildren(...(info.tags || []).map((tag) => h("option", { value: tag })));
   if (!$("#d-tags").value) $("#d-tags").value = last.tags !== undefined ? last.tags : (defaults.tags || []).join(", ");
   if (!$("#d-save").value && last.save_path) $("#d-save").value = last.save_path;
-  $("#d-save").placeholder = categoryPath(select.value) || defaults.save_path || info.default_save_path || "qBittorrent's default";
+  $("#d-save").placeholder = `default: ${categoryPath(select.value) || defaults.save_path || info.default_save_path || "qBittorrent's own"}`;
   if (defaults.paused && !state.batch) $("#paused-all").checked = true;
 }
 
 function defaultsChanged() {
   // The defaults apply at Find. Rows already found change through the bar above the list.
   rememberDefaults();
-  $("#d-save").placeholder = categoryPath($("#d-category").value) || qb().default_save_path || "qBittorrent's default";
+  $("#d-save").placeholder = `default: ${categoryPath($("#d-category").value) || qb().default_save_path || "qBittorrent's own"}`;
 }
 
 function renderFileChips() {
@@ -656,6 +659,11 @@ async function findTorrents(event, anyFile = false) {
 function showBatch(result, { from } = {}) {
   clearTimeout(state.batchTimer);
   state.batch = result;
+  state.bulkDone = ""; // the bar speaks for this list only
+  $("#bulk-cat").value = "@keep";
+  $("#bulk-tags").value = "";
+  $("#bulk-save").value = "";
+  for (const item of result.items) item.foundThere = item.status === "exists";
   state.selected = new Set();
   state.edits = {};
   state.manual = {};
@@ -693,8 +701,16 @@ function fold(on) {
   // After Find the paste card folds away and the list takes the whole width.
   $(".view-add").classList.toggle("folded", on && Boolean(state.batch));
   $("#paste-edit").hidden = !(on && state.batch);
+  $("#paste-new").hidden = !(on && state.batch);
   $("#defaults-note").textContent = state.batch && !on
     ? "These apply at the next Find. To change rows already found, tick them and use the bar above the list." : "";
+}
+
+function newPaste() {
+  $("#input").value = "";
+  state.files = [];
+  renderFileChips();
+  expandPaste();
 }
 
 function expandPaste() {
@@ -758,7 +774,7 @@ function problemOf(item) { return item.problem || item.clientProblem || ""; }
 
 // Found already there before anything was sent: folded into one line under the list.
 // A row that turns out to exist only when it is sent keeps its place.
-function folded(item) { return item.status === "exists" && !item.stamped; }
+function folded(item) { return item.status === "exists" && item.foundThere && !item.stamped; }
 
 function categoryNamesSignature() {
   return [...Object.keys(qb().categories || {}), ...state.extraCats].sort().join("|");
@@ -944,7 +960,7 @@ function sizeCell(item, label, tab) {
   if (item.status === "exists") return h("span", { class: "unknown", text: item.kind === "download" ? "in your folder" : "in qBittorrent" });
   if (item.kind === "magnet" && item.status === "would_add" && item.info_hash && modern() && qb().ok && !state.adding) {
     return h("button", { type: "button", class: "link", tabindex: tab, "data-k": "getsize", text: "Get size",
-      "aria-label": `Get the size of ${label}`,
+      "aria-label": `Get size: ${label}`,
       title: "It waits in qBittorrent, stopped, until its file list arrives. If you don't add it, it is taken back out.",
       onclick: () => fetchFiles(item) });
   }
@@ -960,10 +976,12 @@ function renderRow(item, index) {
   const label = editValue(item, "rename") || item.display_name;
   const sending = item.status === "sending" || Boolean(item.showUntil && Date.now() < item.showUntil);
   const problem = sending ? "" : problemOf(item);
-  const shown = sending ? "sending" : problem && editable(item) ? "problem" : item.status === "would_add" && off ? "unticked" : item.status;
+  const shown = sending ? "sending" : item.retrying ? "reading" : problem && editable(item) ? "problem"
+    : item.status === "would_add" && off ? "unticked" : item.status;
   const include = editable(item)
     ? h("input", {
-      type: "checkbox", checked: !off, disabled: state.adding, tabindex: tab, "data-k": "inc", "aria-label": `Include ${label}`,
+      type: "checkbox", checked: !off, disabled: state.adding || isGone(item), tabindex: tab, "data-k": "inc",
+      "aria-label": `Include ${label}`, title: isGone(item) ? "The link is gone; Try again first" : null,
       onclick: (e) => { toggle(item, e.target.checked, e.shiftKey); },
     })
     : null;
@@ -973,7 +991,7 @@ function renderRow(item, index) {
     h("span", { text: `${kindText(item)} · ${item.origin}` }), filesLine(item),
     showDetails ? h("button", {
       type: "button", class: "link", tabindex: tab, "data-k": "details", "aria-expanded": String(open), "aria-controls": `more-${item.id}`,
-      text: open ? "Hide details" : "Details", onclick: () => toggleMore(item),
+      text: open ? "Hide details" : "Details", onclick: () => toggleMore(item, true),
     }) : null,
     item.kind !== "file" && item.status !== "invalid"
       ? h("button", { type: "button", class: "link", tabindex: tab, "data-k": "source", "aria-expanded": "false",
@@ -1020,7 +1038,7 @@ function renderRow(item, index) {
     detail || actions ? h("span", { class: "note" }, detail ? h("span", { class: `detail${bad ? " bad" : ""}`, text: detail, title: detail }) : null, actions) : null);
   if (!sending) item.lands = false;
   const row = h("tr", {
-    class: `row${off ? " off" : ""}${isFocus ? " focus" : ""}${sending ? " sending" : ""}${editable(item) ? "" : " final"}${problem ? " problem" : ""}`,
+    class: `row${off ? " off" : ""}${isFocus ? " focus" : ""}${sending ? " sending" : ""}${editable(item) ? "" : " final"}${problem ? " problem" : ""}${item.status === "held" && !sending ? " held" : ""}`,
     "data-id": item.id, tabindex: tab,
     "aria-label": [label, formatSize(chosenSize(item)) || "size not known yet",
       editable(item) ? (off ? "not ticked" : "ticked") : null,
@@ -1028,11 +1046,14 @@ function renderRow(item, index) {
       .filter(Boolean).join(", "),
     onfocusin: () => { const at = visibleItems().indexOf(item); if (at >= 0 && state.focus !== at) { state.focus = at; markFocus(); } },
   },
-  h("td", { class: "c-inc" }, include), name, size, categoryCell, tagsCell, status);
+  h("td", { class: "c-inc", onclick: (e) => { if (e.target === e.currentTarget && include && !include.disabled) include.click(); } }, include),
+  name, size, categoryCell, tagsCell, status);
   const rows = [row];
   if (open && showDetails) rows.push(renderMore(item, label));
   return rows;
 }
+
+function isGone(item) { return /the server answered (404|410)\b/.test(problemOf(item)); }
 
 function gone(problem) {
   // A link that is gone says so first; the server's own words follow.
@@ -1044,11 +1065,11 @@ function rowActions(item, label, tab) {
   const actions = [];
   if (problemOf(item) && editable(item) && (item.kind === "url" || item.kind === "download")) {
     actions.push(h("button", { type: "button", class: "link", tabindex: tab, "data-k": "retry", text: "Try again",
-      "aria-label": `Read ${label} again`, onclick: () => retryProbe(item) }));
+      "aria-label": `Try again: ${label}`, onclick: () => retryProbe(item) }));
   }
   if (item.status === "held" && !item.fetching) {
     actions.push(h("button", { type: "button", class: "link", tabindex: tab, "data-k": "release", text: "Take back out",
-      "aria-label": `Take ${label} back out of qBittorrent`, onclick: () => releaseOne(item) }));
+      "aria-label": `Take back out: ${label}`, onclick: () => releaseOne(item) }));
   }
   return actions.length ? h("span", { class: "row-acts" }, actions) : null;
 }
@@ -1067,7 +1088,7 @@ function renderMore(item, label) {
     h("div", { class: "grid3" },
       h("div", {}, h("label", { for: `sp-${item.id}`, text: "Save path" }),
         h("input", { id: `sp-${item.id}`, class: "mono", list: "path-list", "data-k": "sp", value: editValue(item, "save_path") || "",
-          placeholder: categoryPath(category) || qb().default_save_path || "qBittorrent's default", autocomplete: "off",
+          placeholder: `default: ${categoryPath(category) || qb().default_save_path || "qBittorrent's own"}`, autocomplete: "off",
           onchange: (e) => { setEdit(item, "save_path", e.target.value); updateBudget(); } })),
       h("div", {}, h("label", { for: `rn-${item.id}`, text: "Name in qBittorrent" }),
         h("input", { id: `rn-${item.id}`, "data-k": "rn", value: editValue(item, "rename") || "", placeholder: label, autocomplete: "off",
@@ -1083,22 +1104,25 @@ function filePicker(item) {
   if (item.file_count) {
     const files = item.files || [];
     const skip = new Set(editValue(item, "skip_files") || []);
+    const first = files.length > 1 ? files[0].path.split("/")[0] : "";
+    const root = first && files.every((f) => f.path.startsWith(`${first}/`)) ? `${first}/` : "";
     const keptSize = files.reduce((sum, f) => sum + (skip.has(f.path) ? 0 : f.size), 0);
     const summary = h("p", { class: "files-summary" },
       `${files.length - skip.size} of ${plural(item.file_count, "file", "files")} · ${formatSize(keptSize) || "0 B"}`,
       skip.size === files.length ? h("span", { class: "bad", text: " · choose at least one" }) : null);
     const setSkip = (next) => { setEdit(item, "skip_files", [...next]); refreshRow(item); updateBudget(); };
     return h("div", { class: "picker" },
-      h("div", { class: "picker-head" }, h("strong", { text: "Files" }), summary,
+      h("div", { class: "picker-head" }, h("strong", { text: "Files" }), root ? h("span", { class: "hint", text: `in ${root}` }) : null, summary,
         h("button", { type: "button", class: "link", "data-k": "files-all", text: "All", onclick: () => setSkip(new Set()) }),
         h("button", { type: "button", class: "link", "data-k": "files-none", text: "None", onclick: () => setSkip(new Set(files.map((f) => f.path))) })),
       h("ul", { class: "picker-files" }, files.map((f) => {
-        const slash = f.path.lastIndexOf("/");
-        return h("li", {}, h("label", { class: "check" },
+        const shownPath = f.path.slice(root.length);
+        const slash = shownPath.lastIndexOf("/");
+        return h("li", {}, h("label", { class: "check", title: f.path },
           h("input", { type: "checkbox", checked: !skip.has(f.path), "data-k": `file:${f.path}`,
             onchange: (e) => { const next = new Set(skip); if (e.target.checked) next.delete(f.path); else next.add(f.path); setSkip(next); } }),
-          h("span", { class: "fname" }, slash > 0 ? h("span", { class: "dir", text: f.path.slice(0, slash + 1) }) : null,
-            breakable(f.path.slice(slash + 1))),
+          h("span", { class: "fname" }, slash > 0 ? h("span", { class: "dir", text: shownPath.slice(0, slash + 1) }) : null,
+            breakable(shownPath.slice(slash + 1))),
           h("span", { class: "fsize", text: formatSize(f.size) || "0 B" })));
       })),
       item.file_count > files.length ? h("p", { class: "hint", text: `${item.file_count - files.length} more files are not listed here.` }) : null);
@@ -1151,6 +1175,9 @@ async function fetchAllSizes() {
     }
     renderList();
     pollBatch();
+    const first = state.batch.items.find((i) => i.status === "held");
+    const row = first && document.querySelector(`tr.row[data-id="${first.id}"]`);
+    if (row && (document.activeElement === document.body || !document.contains(document.activeElement))) row.focus();
   } catch (error) {
     showBanner(error.message, (error.info.qbittorrent || {}).hint);
   } finally { button.disabled = false; }
@@ -1262,7 +1289,10 @@ function toggle(item, on, range) {
 
 function setAll(on) {
   if (state.adding || !state.batch) return;
-  for (const item of visibleItems()) if (editable(item)) { if (on) state.selected.add(item.id); else state.selected.delete(item.id); }
+  for (const item of visibleItems()) {
+    if (!editable(item) || (on && isGone(item))) continue;
+    if (on) state.selected.add(item.id); else state.selected.delete(item.id);
+  }
   state.result = null;
   renderList();
 }
@@ -1370,8 +1400,7 @@ function updateBudget() {
   if (torrents.length) {
     const known = torrents.reduce((sum, i) => sum + chosenSize(i), 0);
     const unknown = torrents.filter((i) => !chosenSize(i)).length;
-    const extra = known && unknown ? ` + ${plural(unknown, "torrent", "torrents")} of unknown size` : "";
-    parts.push(h("b", { text: `${plural(torrents.length, "torrent", "torrents")} · ${known ? formatSize(known) : "size not known yet"}${extra}` }));
+    parts.push(h("b", { text: `${plural(torrents.length, "torrent", "torrents")} · ${known ? formatSize(known) : "size not known yet"}${known && unknown ? ` known, ${plural(unknown, "size", "sizes")} not known yet` : ""}` }));
     const needs = new Map();
     for (const item of torrents) needs.set(savePathOf(item), (needs.get(savePathOf(item)) || 0) + chosenSize(item));
     const places = [...needs.entries()].map(([path, need]) => ({ path, need, free: freeAt(path) }));
@@ -1503,6 +1532,8 @@ async function addTorrents() {
   updateWatchCount();
   renderSlip();
   if (state.jobs.size) followDownloads();
+  const watch = $("#budget-text a");
+  if (watch && (document.activeElement === document.body || !document.contains(document.activeElement))) watch.focus();
 }
 
 function summaryLine(counts) {
@@ -1643,10 +1674,22 @@ const WATCH_SORTS = {
   size: [(t) => t.size || 0, -1],
 };
 
+const SORT_WORDS = {
+  added: ["Newest first", "Oldest first"], progress: ["Least done first", "Most done first"],
+  name: ["Name, A to Z", "Name, Z to A"], state: ["State", "State, reversed"],
+  down: ["Fastest down", "Slowest down"], up: ["Fastest up", "Slowest up"],
+  eta: ["Soonest done", "Latest done"], size: ["Largest first", "Smallest first"],
+};
+
 function sortWatch(key, flip) {
   state.watchDir = flip && state.watchSort === key ? -state.watchDir : WATCH_SORTS[key][1];
   state.watchSort = key;
-  $("#watch-sort").value = key;
+  const select = $("#watch-sort");
+  for (const option of select.options) {
+    const [usual, reversed] = SORT_WORDS[option.value];
+    option.textContent = option.value === key && state.watchDir !== WATCH_SORTS[key][1] ? reversed : usual;
+  }
+  select.value = key;
   renderWatch();
 }
 
@@ -1665,10 +1708,13 @@ function watchNotice(text, action, bad = false) {
   clearTimeout(state.noticeTimer);
   box.hidden = false;
   box.classList.toggle("bad", bad);
-  put(box, h("span", { text }),
-    action ? h("button", { type: "button", class: "btn quiet small", text: action.label, onclick: () => { box.hidden = true; action.run(); } }) : null,
-    h("button", { type: "button", class: "x", "aria-label": "Dismiss", onclick: () => { box.hidden = true; } }));
+  const button = action ? h("button", { type: "button", class: "btn quiet small", text: action.label,
+    onclick: () => { box.hidden = true; renderWatchBulk(); action.run(); } }) : null;
+  put(box, h("span", { text }), button,
+    h("button", { type: "button", class: "x", "aria-label": "Dismiss", onclick: () => { box.hidden = true; renderWatchBulk(); } }));
   say(text); // it stays until it is dismissed or the next action replaces it
+  renderWatchBulk();
+  return button;
 }
 
 async function torrentAction(action, hashes) {
@@ -1681,7 +1727,10 @@ async function torrentAction(action, hashes) {
   if (action === "remove") {
     for (const hash of hashes) state.watchSelected.delete(hash);
     const them = hashes.length === 1 ? "it" : "they";
-    watchNotice(`Removed ${what} from qBittorrent. What ${them} downloaded stays on disk.`, { label: "Undo", run: () => undoRemove(hashes, what) });
+    const undo = watchNotice(`Removed ${what} from qBittorrent. What ${them} downloaded stays on disk.`, { label: "Undo", run: () => undoRemove(hashes, what) });
+    await renderWatch();
+    if (document.activeElement === document.body || !document.contains(document.activeElement)) undo.focus();
+    return;
   } else {
     say(`${what}: ${action === "start" ? "started" : "stopped"}.`);
   }
@@ -1699,9 +1748,13 @@ async function undoRemove(hashes, what) {
   }
   if (back === hashes.length) {
     watchNotice(`${what} ${hashes.length === 1 ? "is" : "are"} back in qBittorrent. It checks what is already on disk, then carries on.`);
+  } else {
+    watchNotice(`${back} of ${hashes.length} came back. ${problem}`, null, true);
   }
-  else watchNotice(`${back} of ${hashes.length} came back. ${problem}`, null, true);
-  renderWatch();
+  await renderWatch();
+  // The keyboard goes back to the first torrent that came back.
+  const row = state.watchEls.get(hashes[0]);
+  if (row) { state.watchFocus = state.watchView.findIndex((t) => t.hash === hashes[0]); markWatchFocus(); row.focus(); }
 }
 
 function watchActions(t) {
@@ -1830,7 +1883,9 @@ async function renderWatch() {
   for (const hash of [...state.watchSelected]) if (!all.some((t) => t.hash === hash)) state.watchSelected.delete(hash);
   const query = state.watchQuery.trim().toLowerCase();
   const [value] = WATCH_SORTS[state.watchSort] || WATCH_SORTS.added;
-  const order = (a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * state.watchDir;
+  const compare = (x, y) => (x > y ? 1 : x < y ? -1 : 0);
+  const order = (a, b) => compare(value(a), value(b)) * state.watchDir
+    || compare((a.name || "").toLowerCase(), (b.name || "").toLowerCase()) || (b.added_on || 0) - (a.added_on || 0);
   const rows = all.filter((t) => (state.watchFilter === "all" || watchGroup(t) === state.watchFilter)
     && (!query || (t.name || "").toLowerCase().includes(query))).sort(order);
   state.watchView = rows;
@@ -1865,7 +1920,7 @@ function renderWatchBulk() {
   // Always in place once there are torrents to tick, so ticking never moves the rows.
   const ticked = state.watchRows.filter((t) => state.watchSelected.has(t.hash));
   const torrents = state.watchRows.filter((t) => t.kind !== "download").length;
-  $("#watch-bulk").hidden = torrents < 2;
+  $("#watch-bulk").hidden = torrents < 2 && $("#watch-notice").hidden;
   $("#watch-bulk").classList.toggle("idle", !ticked.length);
   setText($("#watch-bulk-count"), ticked.length ? `${ticked.length} ticked` : "None ticked");
   const stopped = ticked.filter(isStopped).length;
@@ -1979,16 +2034,31 @@ function drawHistory() {
     const there = batch.results.filter((r) => r.status === "exists").length;
     const left = batch.results.filter((r) => r.status === "not_sent").length;
     const total = sent.reduce((sum, r) => sum + (r.size || 0), 0);
-    const preview = names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "");
-    const details = h("table", { hidden: true, class: "batch-list" },
-      h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Name" }), h("th", { scope: "col", text: "Size" }), h("th", { scope: "col", text: "Category" }), h("th", { scope: "col", text: "Status" }))),
+    const nameOf = (r) => r.display_name || r.name || r.source || "";
+    const rank = (r) => (query && nameOf(r).toLowerCase().includes(query) ? 0 : ["added", "queued", "saved"].includes(r.status) ? 1 : 2);
+    const leading = [...batch.results].sort((a, b) => rank(a) - rank(b)).map(nameOf);
+    const preview = leading.slice(0, 2).join(", ") + (leading.length > 2 ? ` +${leading.length - 2} more` : "");
+    const details = h("table", { hidden: !(state.historyOpen || new Set()).has(batch.id), class: "batch-list" },
+      h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Name" }), h("th", { scope: "col", text: "Size" }), h("th", { scope: "col", text: "Category / To" }), h("th", { scope: "col", text: "Status" }))),
       h("tbody", {}, batch.results.map((r) => h("tr", {},
         h("td", {}, h("span", { class: "name" }, breakable(r.display_name || r.name || r.source))),
         h("td", { class: "num", text: formatSize(r.size) || "—" }),
-        h("td", { text: r.kind === "download" ? "file" : (r.category || "—") }),
+        h("td", { text: r.kind === "download" ? "to the download folder" : (r.category || "—") }),
         h("td", {}, stamp(r.status, { stamped: batch.finished }), r.detail ? h("span", { class: "detail", text: r.detail }) : null)))));
-    const toggleButton = h("button", { type: "button", class: "link", "aria-expanded": "false", text: "Show list", "aria-label": `Show the list of the batch from ${at}`,
-      onclick: (e) => { details.hidden = !details.hidden; e.target.setAttribute("aria-expanded", String(!details.hidden)); e.target.textContent = details.hidden ? "Show list" : "Hide list"; } });
+    const toggleButton = h("button", { type: "button", class: "link", "aria-expanded": "false", text: "Show list", "aria-label": `Show list: ${preview}, ${at}`,
+      onclick: (e) => {
+        details.hidden = !details.hidden;
+        state.historyOpen = state.historyOpen || new Set();
+        if (details.hidden) state.historyOpen.delete(batch.id); else state.historyOpen.add(batch.id);
+        e.target.setAttribute("aria-expanded", String(!details.hidden));
+        e.target.textContent = details.hidden ? "Show list" : "Hide list";
+        e.target.setAttribute("aria-label", `${e.target.textContent}: ${preview}, ${at}`);
+      } });
+    if (!details.hidden) {
+      toggleButton.textContent = "Hide list";
+      toggleButton.setAttribute("aria-expanded", "true");
+      toggleButton.setAttribute("aria-label", `Hide list: ${preview}, ${at}`);
+    }
     const surface = { tui: "terminal", web: "this page" }[batch.surface] || batch.surface;
     return h("li", { class: "batch" },
       h("div", { class: "batch-head" },
@@ -1996,18 +2066,20 @@ function drawHistory() {
         h("span", { class: "names", title: names.join(", "), text: preview }),
         h("span", { class: "meta", text: `${surface} · ${sent.length} sent${there ? ` · ${there} already there` : ""}${left ? ` · ${left} not sent` : ""}${total ? ` · ${formatSize(total)}` : ""}` }),
         h("span", { class: "actions" }, toggleButton,
-          batch.reloadable ? h("button", { type: "button", class: "link", text: "Load again", "aria-label": `Load the batch ${preview}, from ${at}, again`, onclick: () => reloadBatch(batch) }) : null,
-          h("button", { type: "button", class: "link danger", text: "Delete", "aria-label": `Delete the batch ${preview}, from ${at}`, onclick: () => deleteBatch(batch) }))),
+          batch.reloadable ? h("button", { type: "button", class: "link", text: "Load again", "aria-label": `Load again: ${preview}, ${at}`, onclick: () => reloadBatch(batch) }) : null,
+          h("button", { type: "button", class: "link danger", text: "Delete", "aria-label": `Delete: ${preview}, ${at}`, onclick: () => deleteBatch(batch) }))),
       h("div", { class: "stamps" }, countStamps(batch.counts)),
       details);
   }));
 }
 
 async function reloadBatch(batch) {
-  const unsent = state.batch && state.batch.items.some((i) => editable(i) && state.selected.has(i.id));
-  if ((unsent || $("#input").value.trim()) && !(await confirmDialog("Load this batch instead?",
-    "The list on the Add tab is replaced and its pasted text cleared. Magnets held for their sizes are taken back out of qBittorrent.",
-    "Load batch"))) return;
+  const unsent = state.batch ? state.batch.items.filter((i) => editable(i) && state.selected.has(i.id)) : [];
+  const held = unsent.filter((i) => i.status === "held").length;
+  if (unsent.length && !(await confirmDialog("Load this batch instead?",
+    `The ${plural(unsent.length, "row", "rows")} ticked on the Add tab ${unsent.length === 1 ? "is" : "are"} not added and will be replaced.`
+      + (held ? ` ${plural(held, "magnet", "magnets")} held for ${held === 1 ? "its" : "their"} size ${held === 1 ? "goes" : "go"} back out of qBittorrent.` : ""),
+    "Load batch", "primary"))) return;
   try {
     const result = await api("POST", "/api/history/reload", { id: batch.id });
     location.hash = "#add";
@@ -2015,8 +2087,20 @@ async function reloadBatch(batch) {
     state.files = [];
     renderFileChips();
     releaseHeld(state.batch);
-    showBatch(result, { from: when(batch.started) });
+    restoreOptions(result, batch);
+    showBatch(result, { from: when(batch.finished || batch.started) });
   } catch (error) { showBanner(error.message); }
+}
+
+function restoreOptions(result, batch) {
+  // A batch loaded again comes back with the category, tags and save path it was added with.
+  for (const item of result.items) {
+    const was = batch.results.find((r) => (item.info_hash && r.info_hash === item.info_hash) || r.display_name === item.display_name);
+    if (!was || item.kind === "download") continue;
+    if (was.category) item.category = was.category;
+    if (was.tags && was.tags.length) item.tags = was.tags;
+    if (was.save_path) item.save_path = was.save_path;
+  }
 }
 
 async function deleteBatch(batch) {
@@ -2039,7 +2123,7 @@ async function renderSlip() {
   const slip = $("#slip");
   slip.hidden = !last;
   if (!last) return;
-  slip.replaceChildren(h("a", { href: "#history", text: `Last batch · ${when(last.started)}` }), h("span", { class: "stamps" }, countStamps(last.counts)));
+  slip.replaceChildren(h("a", { href: "#history", text: `Last batch · ${when(last.finished || last.started)}` }), h("span", { class: "stamps" }, countStamps(last.counts)));
 }
 
 /* ---------- settings ---------- */
@@ -2089,12 +2173,13 @@ function fillSettingsForm() {
   select.dataset.prev = select.value;
   $("#s-tags").value = (d.tags || []).join(", ");
   $("#s-save").value = d.save_path || "";
-  $("#s-save").placeholder = qb().default_save_path || "qBittorrent's default";
+  $("#s-save").placeholder = `default: ${qb().default_save_path || "qBittorrent's own"}`;
   $("#s-paused").checked = Boolean(d.paused);
   $("#s-paused-label").textContent = `Add torrents ${stopWord()}`;
   const flag = ["--download-dir", "QBFEED_DOWNLOAD_DIR"].includes(dl().from) ? dl().from : "";
   $("#s-dir").value = dl().from === "config" ? dl().dir || "" : "";
-  $("#s-dir").placeholder = flag ? `This run uses ${flag}; empty leaves the file as it is` : "~/Downloads";
+  $("#s-dir").placeholder = "default: ~/Downloads";
+  $("#s-dir-note").textContent = flag ? `This run uses the folder given by ${flag}; leave this empty to keep the file's own folder.` : "";
   delete $("#s-dir").dataset.edited;
 }
 
@@ -2255,11 +2340,13 @@ function watchKey(event) {
   }
 }
 
-function toggleMore(item) {
+function toggleMore(item, fromButton = false) {
   state.openId = state.openId === item.id ? null : item.id;
   renderList();
   const row = document.querySelector(`tr.row[data-id="${item.id}"]`);
-  if (row) row.focus({ preventScroll: true });
+  const button = row && row.querySelector('[data-k="details"]');
+  if (fromButton && button) button.focus({ preventScroll: true });
+  else if (row) row.focus({ preventScroll: true });
   const more = document.getElementById(`more-${item.id}`);
   (more || row)?.scrollIntoView({ block: "nearest" });
 }
@@ -2281,11 +2368,10 @@ function applyBulk(field, value) {
     count += 1;
   }
   if (field === "save_path") rememberPath(value);
-  const what = {
-    category: value ? `Category ${value}` : "No category",
-    tags: value.length ? `Tags ${value.join(", ")}` : "No tags",
-    save_path: value ? `Save path ${shortPath(value, 30)}` : "qBittorrent's save path",
-  }[field];
+  let what;
+  if (field === "tags") what = value.length ? `Tags ${value.join(", ")}` : "No tags";
+  else if (field === "category") what = value ? `Category ${value}` : "No category";
+  else what = value ? `Save path ${shortPath(value, 30)}` : "qBittorrent's save path";
   state.bulkDone = `${what} set on ${plural(count, "torrent", "torrents")}.`;
   say(state.bulkDone);
   renderList();
@@ -2312,6 +2398,7 @@ function start() {
     $("#paste-clip").addEventListener("click", pasteClipboard);
   }
   $("#paste-edit").addEventListener("click", expandPaste);
+  $("#paste-new").addEventListener("click", newPaste);
   $("#add").addEventListener("click", addTorrents);
   $("#stop").addEventListener("click", stopEverything);
   $("#paused-all").addEventListener("change", updateBudget);
