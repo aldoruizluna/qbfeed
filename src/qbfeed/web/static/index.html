@@ -207,10 +207,16 @@
 
   <section class="view view-history" data-view="history" hidden aria-labelledby="history-title">
     <div class="panel wide listing">
-      <div class="list-head"><div class="list-title-row"><h2 id="history-title">History</h2><p class="meta" id="history-meta"></p></div><button class="link danger" type="button" id="history-clear" hidden>Forget all history</button></div>
+      <div class="list-head">
+        <div class="list-title-row"><h2 id="history-title">History</h2><p class="meta" id="history-meta"></p>
+          <div class="filter" id="history-filter-wrap" hidden><label class="sr-only" for="history-filter">Filter batches by name</label><input id="history-filter" type="search" placeholder="Filter by name  /" autocomplete="off"></div>
+        </div>
+        <button class="link danger" type="button" id="history-clear" hidden>Forget all history</button>
+      </div>
       <div class="sheet">
       <div class="empty" id="history-empty"><p class="empty-title">No batches yet.</p><p>Each time you add from this page or from <code>qbfeed tui</code>, the batch is kept on this computer so you can look back or load it again.</p></div>
       <ol class="batches" id="batches"></ol>
+      <p class="hint filtered-out" id="history-filtered" hidden>No batch holds that name.</p>
       </div>
     </div>
   </section>

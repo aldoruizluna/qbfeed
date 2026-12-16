@@ -244,6 +244,23 @@ class ChooseWebTest(WebTestCase):
         hashes = [t["hash"] for t in self.call("GET", "/api/watch")[1]["torrents"]]
         self.assertNotIn(HASH_A, hashes)
 
+    def test_history_keeps_the_rows_left_out_and_why(self):
+        text = (
+            magnet(HASH_A, "Big+Buck+Bunny") + "\n" + magnet(HASH_C, "Left+Out") + "\n"
+            f"{self.files.url}/gone.iso\n"
+        )
+        batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]
+        rows = self.poll(batch["batch"])
+        self.assertTrue(rows["gone.iso"]["problem"])
+        self.call("POST", "/api/add", {"batch": batch["batch"], "id": rows["Big Buck Bunny"]["id"]})
+        self.call("POST", "/api/finish", {"batch": batch["batch"], "not_sent": []})
+        kept = {r["display_name"]: r for r in history.load()[0]["results"]}
+        self.assertEqual(kept["Big Buck Bunny"]["status"], "added")
+        self.assertEqual(
+            (kept["Left Out"]["status"], kept["Left Out"]["detail"]), ("not_sent", "left unticked")
+        )
+        self.assertTrue(kept["gone.iso"]["detail"].startswith("not read: the server answered 404"))
+
     def test_watching_controls_only_reach_torrents_added_here(self):
         text = magnet(HASH_A, "Big+Buck+Bunny") + "\n"
         batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]

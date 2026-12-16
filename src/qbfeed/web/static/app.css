@@ -585,7 +585,7 @@ tr.more > td > * { background: var(--panel-2); }
 
 /* ---------- History ---------- */
 
-.list-head:has(#history-clear) { grid-template-columns: 1fr auto; }
+.list-head:has(#history-clear) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .batches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .batch { padding: 16px 4px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; border-top: 1px solid var(--line); }
 .batch:first-child { border-top: 0; }

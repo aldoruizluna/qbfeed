@@ -1954,17 +1954,30 @@ function countStamps(counts) {
 }
 
 async function renderHistory() {
-  let data;
-  try { data = await api("GET", "/api/history"); } catch (error) { showBanner(error.message); return; }
-  const batches = data.batches || [];
-  $("#history-empty").hidden = batches.length > 0;
-  $("#history-clear").hidden = batches.length === 0;
-  $("#history-meta").textContent = batches.length ? `${plural(batches.length, "batch", "batches")}, newest first, kept on this computer.` : "";
+  try { state.history = (await api("GET", "/api/history")).batches || []; } catch (error) { showBanner(error.message); return; }
+  drawHistory();
+}
+
+function drawHistory() {
+  // The batches as loaded, narrowed by the name filter without asking the server again.
+  const everything = state.history || [];
+  const query = $("#history-filter").value.trim().toLowerCase();
+  const batches = query
+    ? everything.filter((b) => b.results.some((r) => (r.display_name || r.name || r.source || "").toLowerCase().includes(query)))
+    : everything;
+  $("#history-empty").hidden = everything.length > 0;
+  $("#history-clear").hidden = everything.length === 0;
+  $("#history-filter-wrap").hidden = everything.length < 2;
+  $("#history-filtered").hidden = !query || batches.length > 0;
+  $("#history-meta").textContent = !everything.length ? ""
+    : query ? `${batches.length} of ${plural(everything.length, "batch", "batches")} hold "${query}".`
+      : `${plural(everything.length, "batch", "batches")}, newest first, kept on this computer.`;
   $("#batches").replaceChildren(...batches.map((batch) => {
     const at = when(batch.finished || batch.started); // when it was added, not when it was found
     const names = batch.results.map((r) => r.display_name || r.name || r.source);
     const sent = batch.results.filter((r) => ["added", "queued", "saved", "downloading"].includes(r.status));
     const there = batch.results.filter((r) => r.status === "exists").length;
+    const left = batch.results.filter((r) => r.status === "not_sent").length;
     const total = sent.reduce((sum, r) => sum + (r.size || 0), 0);
     const preview = names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "");
     const details = h("table", { hidden: true, class: "batch-list" },
@@ -1981,7 +1994,7 @@ async function renderHistory() {
       h("div", { class: "batch-head" },
         h("time", { datetime: new Date(batch.started * 1000).toISOString(), text: at }),
         h("span", { class: "names", title: names.join(", "), text: preview }),
-        h("span", { class: "meta", text: `${surface} · ${sent.length} sent${there ? ` · ${there} already there` : ""}${total ? ` · ${formatSize(total)}` : ""}` }),
+        h("span", { class: "meta", text: `${surface} · ${sent.length} sent${there ? ` · ${there} already there` : ""}${left ? ` · ${left} not sent` : ""}${total ? ` · ${formatSize(total)}` : ""}` }),
         h("span", { class: "actions" }, toggleButton,
           batch.reloadable ? h("button", { type: "button", class: "link", text: "Load again", "aria-label": `Load the batch ${preview}, from ${at}, again`, onclick: () => reloadBatch(batch) }) : null,
           h("button", { type: "button", class: "link danger", text: "Delete", "aria-label": `Delete the batch ${preview}, from ${at}`, onclick: () => deleteBatch(batch) }))),
@@ -2132,7 +2145,7 @@ function keyTarget(event) { return event.target instanceof Element ? event.targe
 function onEscape(event) {
   if (document.querySelector("dialog[open]")) return; // a dialog closes itself
   const target = keyTarget(event);
-  if (target.matches("#list-filter, #watch-filter")) {
+  if (target.matches("#list-filter, #watch-filter, #history-filter")) {
     if (!target.value) { // an empty filter lets go, back to the row you were on; a full one is cleared by the browser
       target.blur();
       const row = state.view === "watching"
@@ -2184,6 +2197,11 @@ function onKey(event) {
   const inList = Boolean(target.closest("table"));
   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !inList) return; // arrows still scroll the page
   if (state.view === "watching") { watchKey(event); return; }
+  if (state.view === "history" && event.key === "/" && !$("#history-filter-wrap").hidden) {
+    event.preventDefault();
+    $("#history-filter").focus();
+    return;
+  }
   if (state.view !== "add" || !state.batch) return;
   const item = focusedItem();
   switch (event.key) {
@@ -2356,6 +2374,7 @@ function start() {
   $("#watch-clear").addEventListener("click", () => tickAllWatch(false));
   $("#banner-close").addEventListener("click", hideBanner);
   $("#history-clear").addEventListener("click", clearHistory);
+  $("#history-filter").addEventListener("input", drawHistory);
   $("#test-conn").addEventListener("click", testConnection);
   $("#defaults-form").addEventListener("submit", saveSettings);
   $("#s-dir").addEventListener("input", (e) => { e.target.dataset.edited = "1"; });

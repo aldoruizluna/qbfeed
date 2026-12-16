@@ -803,8 +803,10 @@ file). Press Ctrl-C in the terminal to stop it.
 - **History**: past batches from this page and from `qbfeed tui`, newest first, with
   their first names, how many were sent and how many were already there, the size sent,
   and when they were added; their stickers are always in the same order. A batch keeps
-  what you gave it, the rows qBittorrent already had included. **Load again** asks first
-  when the Add tab holds a list you have not added yet. **Load again**
+  what you gave it: the rows qBittorrent already had, and the rows you left out (unticked,
+  or a link that could not be read), each with why. A filter box (`/`) narrows the list to
+  batches that hold a name. **Load again** asks first when the Add tab holds a list you
+  have not added yet. **Load again**
   puts a batch back on the Add tab; **Delete** and **Forget all history** remove them.
   The history lives in `~/.local/state/qbfeed/history.jsonl`, readable only by you.
 - **Settings**: the qBittorrent address, login, version, default save path and free

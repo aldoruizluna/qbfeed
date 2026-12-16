@@ -1013,7 +1013,8 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
 
 
 def record_batch(batch: Batch) -> int:
-    """Write a finished batch to the history: every result, and what was stopped."""
+    """Write a finished batch to the history: every result, what was stopped, and the rows
+    that were left out (unticked, or a link that could not be read), with why."""
     record = dict(batch.record)
     record["results"] = []
     for item_id in batch.order:
@@ -1025,6 +1026,10 @@ def record_batch(batch: Batch) -> int:
             )
         elif item_id in batch.stopped:
             record["results"].append(history.result_record(item, "not_sent"))
+        elif batch.statuses.get(item_id, "would_add") == "would_add":
+            problem = batch.problems.get(item_id)
+            why = f"not read: {problem}" if problem else "left unticked"
+            record["results"].append(history.result_record(item, "not_sent", why))
     if record["results"]:
         history.record(record)
     return len(record["results"])
