@@ -58,8 +58,9 @@ const SHAPES = {
   stopped: "M3.4 2.4h3.4v11.2H3.4zM9.2 2.4h3.4v11.2H9.2z",
 };
 SHAPES.problem = SHAPES.failed; // can't be read yet: torn, like a refusal
-SHAPES.unticked = SHAPES.would_add; // the same empty outline, quieter: it stays out
-SHAPES.reading = SHAPES.queued; // the cloud of something on its way
+// Left out: an empty round slot, unlike the star-shaped slot of a row that will be added.
+SHAPES.unticked = "M8 2.2a5.8 5.8 0 1 1 0 11.6A5.8 5.8 0 0 1 8 2.2z";
+SHAPES.reading = "M4 1.8h8v2.6L9.3 8 12 11.6v2.6H4v-2.6L6.7 8 4 4.4z"; // an hourglass: being read again
 const OPEN_FRAME = new Set(["would_add", "not_sent", "unticked"]); // drawn as an outline, not a sticker
 const STAMP_ORDER = ["added", "queued", "saved", "downloading", "exists", "held", "would_add", "not_sent", "failed", "invalid"];
 const CHIPS = [
