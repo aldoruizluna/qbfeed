@@ -733,7 +733,8 @@ file). Press Ctrl-C in the terminal to stop it.
   how it works on a phone. Nothing downloads until you press **Add**. After Find the paste
   card folds away so the list has the whole width; **Edit paste** brings it back.
   - **The list.** Every torrent and file link is a row with a sticker and its word:
-    `would add` (the dashed outline of the star that lands when it is added), `held`,
+    `would add` (the dashed outline of the star that lands when it is added; `not ticked`
+    when you untick it), `held`,
     `exists` (already in qBittorrent, or a file of the same name and size already in the
     download folder), `problem` or `invalid`. A file row says which folder it goes to.
     Rows that are already there leave the list for one line under it, **Already there**,
@@ -777,8 +778,10 @@ file). Press Ctrl-C in the terminal to stop it.
     files** finds again with `--any-file`'s rule.
   - **Esc** closes Details first, then clears the filter; while adding, pressing it twice
     stops.
-  - **Compact rows** in the top bar fits more rows on the screen; the choice, and the
-    category, tags and save paths you used last, are remembered in this browser.
+  - **Compact rows** in the top bar puts each row on one line (on a computer; a phone keeps
+    its cards). The choice, and the category, tags and save paths you used last, are
+    remembered in this browser until Settings changes them; then every browser starts
+    from Settings.
   - **On a phone** the list comes first after Find; the Add button says **Review** until
     the rows have been on screen. One line above the list holds **Tick all**, a **Show**
     menu (the chips, with counts) and the sort; the bar's category, tags and save path
@@ -787,15 +790,21 @@ file). Press Ctrl-C in the terminal to stop it.
   speed, time left, size and when it was added, refreshed every 2 seconds in place (the
   keyboard stays where it was). Each state has its own sticker: downloading, waiting,
   stopped, seeding, complete, problem. Filter by state with the chips (with counts), sort
-  from the column headers or the menu, or filter by name. **Start**, **Stop** or **Remove** one torrent from its row, or tick
-  several (Space, `a`, `x`, `j`/`k` to move) and use the bar above the list. **Remove**
-  takes it out of qBittorrent at once (what it downloaded stays on disk) and offers
-  **Undo** for a while, which adds the same torrent back as it was: stopped if it was
-  stopped, with only the files you chose. Files qbfeed is saving are
+  by any column from its header (again: the other way) or the menu, or filter by name. **Start**, **Stop** or **Remove** one torrent from its row, or tick
+  several (Space, `a`, `x`, `j`/`k` to move, Esc to untick) and use the bar above the
+  list; `p` starts or stops and Delete removes the ticked torrents, or the row you are
+  on. Start or Stop is offered only when it would change something. **Remove** takes it
+  out of qBittorrent at once (what it downloaded stays on disk) and offers **Undo** until
+  you dismiss it or do something else; Undo adds the same torrent back as it was,
+  stopped if it was stopped, with only the files you chose, and qBittorrent checks what
+  is already on disk. On a phone, one line above the list holds **Tick all** and a
+  **Show** menu, and the bar for the ticked torrents sits at the bottom of the screen. Files qbfeed is saving are
   listed too, with **Stop**. The list survives restarting `qbfeed web`.
 - **History**: past batches from this page and from `qbfeed tui`, newest first, with
-  their first names, total size and stickers (always in the same order). A batch keeps
-  what you gave it, the rows qBittorrent already had included. **Load again**
+  their first names, how many were sent and how many were already there, the size sent,
+  and when they were added; their stickers are always in the same order. A batch keeps
+  what you gave it, the rows qBittorrent already had included. **Load again** asks first
+  when the Add tab holds a list you have not added yet. **Load again**
   puts a batch back on the Add tab; **Delete** and **Forget all history** remove them.
   The history lives in `~/.local/state/qbfeed/history.jsonl`, readable only by you.
 - **Settings**: the qBittorrent address, login, version, default save path and free

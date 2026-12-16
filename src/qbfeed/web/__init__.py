@@ -634,6 +634,9 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
             paused = raw.get("paused")
             if paused not in (True, False, None):
                 raise HTTPError(400, "stopped must be true or false")
+            # The folder is changed only when the request names it: a folder chosen by a
+            # flag for this run must never be written into the file by saving something else.
+            folder_given = "download_dir" in data
             folder_text = text(data.get("download_dir"), "download folder")
             folder = Path(folder_text).expanduser() if folder_text else None
             if folder is not None and not folder.is_absolute():
@@ -648,8 +651,9 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     "save_path": save_path or None,
                     "paused": True if paused else None,
                 },
-                "downloads": {"dir": str(folder) if folder else None},
             }
+            if folder_given:
+                values["downloads"] = {"dir": str(folder) if folder else None}
             try:
                 config.set_tables(path, values)
             except (OSError, config.ConfigError) as exc:
@@ -659,7 +663,9 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                 category or None, tuple(tags), save_path or None, True if paused else None
             )
             note = ""
-            if state.settings.download_dir_from in ("--download-dir", "QBFEED_DOWNLOAD_DIR"):
+            if not folder_given:
+                pass
+            elif state.settings.download_dir_from in ("--download-dir", "QBFEED_DOWNLOAD_DIR"):
                 note = (
                     f"{state.settings.download_dir_from} still chooses the download folder "
                     "while this qbfeed runs."
@@ -917,7 +923,13 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     if state.link_adds:
                         seen = {t.get("hash") for t in torrents}
                         recent = state.session.added_since(min(state.link_adds))
-                        torrents += [t for t in recent if t.get("hash") not in seen]
+                        # Magnets held for their file lists are not added yet: never listed.
+                        held = {h for b in state.batches.values() for h in b.held.values()}
+                        torrents += [
+                            t
+                            for t in recent
+                            if t.get("hash") not in seen and t.get("hash") not in held
+                        ]
                 except QBittorrentError as exc:
                     state.session = Session(state.settings)
                     raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc

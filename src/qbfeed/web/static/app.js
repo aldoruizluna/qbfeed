@@ -16,7 +16,7 @@ const SENDING_AT_LEAST = 900; // ms the sticker being placed stays in view, so t
 const LABELS = {
   would_add: "Would add", held: "Held", added: "Added", saved: "Saved", queued: "Queued", exists: "Exists",
   failed: "Failed", invalid: "Invalid", not_sent: "Not sent", sending: "Sending", downloading: "Downloading",
-  problem: "Problem",
+  problem: "Problem", unticked: "Not ticked",
 };
 const MEANING = {
   would_add: "Not added yet. Ticked rows are added when you press Add.",
@@ -31,6 +31,7 @@ const MEANING = {
   sending: "Being sent right now.",
   downloading: "qbfeed is downloading it.",
   problem: "This link couldn't be read; the reason is under it. Try again reads it again. Ticked, it is still sent as it is.",
+  unticked: "Not ticked: it stays out when you press Add. Tick it to add it.",
 };
 // One silhouette per state, so a state reads by its shape as well as its word and colour.
 const SHAPES = {
@@ -56,7 +57,8 @@ const SHAPES = {
   stopped: "M3.4 2.4h3.4v11.2H3.4zM9.2 2.4h3.4v11.2H9.2z",
 };
 SHAPES.problem = SHAPES.failed; // can't be read yet: torn, like a refusal
-const OPEN_FRAME = new Set(["would_add", "not_sent"]); // drawn as an outline, not a sticker
+SHAPES.unticked = SHAPES.would_add; // the same empty outline, quieter: it stays out
+const OPEN_FRAME = new Set(["would_add", "not_sent", "unticked"]); // drawn as an outline, not a sticker
 const STAMP_ORDER = ["added", "queued", "saved", "downloading", "exists", "held", "would_add", "not_sent", "failed", "invalid"];
 const CHIPS = [
   ["all", "All", null],
@@ -113,7 +115,9 @@ const state = {
   watchSelected: new Set(),
   watchFilter: "all",
   watchFocus: 0,
-  watchSort: "newest",
+  watchSort: "added",
+  watchDir: -1,
+  bulkDone: "", // what the bulk bar last did, said until the ticks change
   watchQuery: "",
   noticeTimer: null,
 };
@@ -329,16 +333,36 @@ function stopWord() { return modern() ? "stopped" : "paused"; }
 
 /* ---------- remembered choices: defaults, save paths, density ---------- */
 
+function defaultsBasis() { return JSON.stringify((state.status && state.status.defaults) || {}); }
+
 function remembered() {
-  try { return JSON.parse(localStorage.getItem(REMEMBER) || "{}") || {}; } catch { return {}; }
+  // What this browser used last holds until Settings changes; then Settings wins everywhere.
+  try {
+    const last = JSON.parse(localStorage.getItem(REMEMBER) || "{}") || {};
+    return state.status && last.basis !== defaultsBasis() ? {} : last;
+  } catch { return {}; }
 }
 
 function rememberDefaults() {
   try {
     localStorage.setItem(REMEMBER, JSON.stringify({
       category: $("#d-category").value, tags: $("#d-tags").value, save_path: $("#d-save").value,
+      basis: defaultsBasis(),
     }));
   } catch { /* private browsing: nothing is remembered, nothing breaks */ }
+}
+
+function useSettingsDefaults() {
+  // After Settings is saved, the Add form starts from it at once.
+  const d = (state.status && state.status.defaults) || {};
+  const select = $("#d-category");
+  select.replaceChildren(...categoryOptions(d.category || "", { asFound: true }));
+  select.value = d.category || "@input";
+  $("#d-tags").value = (d.tags || []).join(", ");
+  $("#d-save").value = d.save_path || "";
+  if (!state.adding) $("#paused-all").checked = Boolean(d.paused);
+  rememberDefaults();
+  defaultsChanged();
 }
 
 function recentPaths() {
@@ -805,7 +829,9 @@ function renderHead() {
   const counts = {};
   for (const item of items) counts[chipOf(item)] = (counts[chipOf(item)] || 0) + 1;
   $("#chips").hidden = items.length < 2;
-  syncChips($("#chips"), CHIPS, counts, items.length, state.filter, (key) => { state.filter = key; state.focus = 0; renderList(); });
+  const listed = items.filter((i) => !folded(i)).length; // the rows under "All"; the rest are folded
+  syncChips($("#chips"), CHIPS, counts, listed, state.filter, (key) => { state.filter = key; state.focus = 0; renderList(); });
+  setText($("#bulk-done"), state.bulkDone || "");
   $("#list-filter-wrap").hidden = items.length < 5;
   const sizeless = items.filter((i) => i.kind === "magnet" && i.info_hash && !i.size && i.status === "would_add" && !i.fetching);
   const fetchAll = $("#fetch-all");
@@ -820,7 +846,7 @@ function renderHead() {
   const show = $("#phone-show");
   if (document.activeElement !== show) {
     put(show, CHIPS.filter(([key]) => key === "all" || counts[key] || state.filter === key).map(([key, label]) =>
-      h("option", { value: key, text: `${label} (${key === "all" ? items.length : counts[key] || 0})` })));
+      h("option", { value: key, text: `${label} (${key === "all" ? listed : counts[key] || 0})` })));
     show.value = state.filter;
   }
   // The bar stays put while rows are ticked and unticked, so nothing under the pointer moves.
@@ -909,7 +935,8 @@ function sizeCell(item, label, tab) {
     return h("span", { class: "size-wrap", title: partial ? `${formatSize(bytes)} of ${formatSize(item.size)}` : null },
       h("span", { class: "size" }, h("span", { text: formatSize(bytes) }),
         h("span", { class: "ramp", style: { width: `${rampWidth(bytes)}px` }, "aria-hidden": "true" })),
-      partial ? h("span", { class: "size-of", text: `of ${formatSize(item.size)}` }) : null);
+      partial ? h("span", { class: "size-of",
+        text: formatSize(bytes) === formatSize(item.size) ? `${formatSize(item.size - bytes)} left out` : `of ${formatSize(item.size)}` }) : null);
   }
   if (item.fetching) return h("span", { class: "unknown asking", title: "Asking peers for its file list" }, h("span", { class: "spinner", "aria-hidden": "true" }), "asking…");
   const reading = item.retrying || (state.batch.probing && (item.kind === "url" || item.kind === "download") && !item.problem);
@@ -933,7 +960,7 @@ function renderRow(item, index) {
   const label = editValue(item, "rename") || item.display_name;
   const sending = item.status === "sending" || Boolean(item.showUntil && Date.now() < item.showUntil);
   const problem = sending ? "" : problemOf(item);
-  const shown = sending ? "sending" : problem && editable(item) ? "problem" : item.status;
+  const shown = sending ? "sending" : problem && editable(item) ? "problem" : item.status === "would_add" && off ? "unticked" : item.status;
   const include = editable(item)
     ? h("input", {
       type: "checkbox", checked: !off, disabled: state.adding, tabindex: tab, "data-k": "inc", "aria-label": `Include ${label}`,
@@ -970,8 +997,12 @@ function renderRow(item, index) {
     const category = editValue(item, "category") || "";
     const select = h("select", {
       class: "cat", "aria-label": `Category for ${label}`, tabindex: tab, "data-k": "cat",
-      style: { "--tint": tint(category) }, onfocus: rememberPrevious,
-      onchange: (e) => categoryChosen(e.target, (v) => { setEdit(item, "category", v); e.target.style.setProperty("--tint", tint(v)); }),
+      style: { "--tint": tint(category) }, onfocus: rememberPrevious, title: category || "No category",
+      onchange: (e) => categoryChosen(e.target, (v) => {
+        setEdit(item, "category", v);
+        e.target.style.setProperty("--tint", tint(v));
+        e.target.title = v || "No category";
+      }),
     }, categoryOptions(category));
     select.value = category;
     categoryCell = h("td", { class: "c-cat", "data-label": "Category" }, select);
@@ -982,7 +1013,7 @@ function renderRow(item, index) {
     }));
   }
   const bad = ["failed", "invalid", "not_sent"].includes(shown) || Boolean(problem);
-  const detail = problem || (sending ? "" : item.detail);
+  const detail = gone(problem) || (sending ? "" : item.detail);
   const actions = rowActions(item, label, tab);
   const status = h("td", { class: "c-status" },
     stamp(shown, { stamped: item.stamped, lands: item.lands && !sending }),
@@ -991,13 +1022,21 @@ function renderRow(item, index) {
   const row = h("tr", {
     class: `row${off ? " off" : ""}${isFocus ? " focus" : ""}${sending ? " sending" : ""}${editable(item) ? "" : " final"}${problem ? " problem" : ""}`,
     "data-id": item.id, tabindex: tab,
-    "aria-label": `${label}, ${stampWord(shown)}${problem ? `: ${problem}` : ""}`,
+    "aria-label": [label, formatSize(chosenSize(item)) || "size not known yet",
+      editable(item) ? (off ? "not ticked" : "ticked") : null,
+      shown === "unticked" ? null : `${stampWord(shown)}${problem ? `: ${problem}` : ""}`]
+      .filter(Boolean).join(", "),
     onfocusin: () => { const at = visibleItems().indexOf(item); if (at >= 0 && state.focus !== at) { state.focus = at; markFocus(); } },
   },
   h("td", { class: "c-inc" }, include), name, size, categoryCell, tagsCell, status);
   const rows = [row];
   if (open && showDetails) rows.push(renderMore(item, label));
   return rows;
+}
+
+function gone(problem) {
+  // A link that is gone says so first; the server's own words follow.
+  return problem.replace(/^the server answered (404|410) ([^·]*)/, "the link is gone ($1 $2)");
 }
 
 function rowActions(item, label, tab) {
@@ -1068,7 +1107,7 @@ function filePicker(item) {
   if (item.fetching) return h("p", { class: "picker-wait" }, h("span", { class: "spinner", "aria-hidden": "true" }), "Getting the file list from peers. This magnet waits in qBittorrent, stopped, until you add it.");
   if (!modern()) return h("p", { class: "hint", text: "Choosing a magnet's files before it starts needs qBittorrent 5 or later." });
   return h("p", { class: "picker-ask" },
-    h("button", { type: "button", class: "btn quiet", "data-k": "choose", text: "Get its file list", onclick: () => fetchFiles(item) }),
+    h("button", { type: "button", class: "btn quiet", "data-k": "choose", text: "Get size and files", onclick: () => fetchFiles(item) }),
     h("span", { class: "hint", text: "It waits in qBittorrent, stopped, so the list can arrive. It starts when you add it, and is taken back out if you don't." }));
 }
 
@@ -1212,15 +1251,11 @@ function toggle(item, on, range) {
   for (const target of targets) {
     if (!editable(target)) continue;
     if (on) state.selected.add(target.id); else state.selected.delete(target.id);
-    const row = document.querySelector(`tr.row[data-id="${target.id}"]`);
-    if (row) {
-      row.classList.toggle("off", !on);
-      const box = row.querySelector("input[type=checkbox]");
-      if (box) box.checked = on;
-    }
+    refreshRow(target);
   }
   state.anchor = item.id;
   state.result = null;
+  state.bulkDone = "";
   renderHead();
   updateBudget();
 }
@@ -1307,6 +1342,7 @@ function updateBudget() {
   const torrents = chosen.filter((i) => i.kind !== "download");
   const files = chosen.filter((i) => i.kind === "download");
   $("#paused-wrap").hidden = !torrents.length && !state.adding;
+  $("#paused-all").disabled = state.adding;
   stop.hidden = !state.adding && !state.jobs.size;
   stop.textContent = state.adding ? "Stop" : `Stop ${plural(state.jobs.size, "download", "downloads")}`;
   if (state.adding) return;
@@ -1334,7 +1370,7 @@ function updateBudget() {
   if (torrents.length) {
     const known = torrents.reduce((sum, i) => sum + chosenSize(i), 0);
     const unknown = torrents.filter((i) => !chosenSize(i)).length;
-    const extra = known && unknown ? ` + ${unknown} of unknown size` : "";
+    const extra = known && unknown ? ` + ${plural(unknown, "torrent", "torrents")} of unknown size` : "";
     parts.push(h("b", { text: `${plural(torrents.length, "torrent", "torrents")} · ${known ? formatSize(known) : "size not known yet"}${extra}` }));
     const needs = new Map();
     for (const item of torrents) needs.set(savePathOf(item), (needs.get(savePathOf(item)) || 0) + chosenSize(item));
@@ -1594,6 +1630,36 @@ function watchMark(t, group) {
 
 function speed(value) { return value ? `${formatSize(Math.round(value))}/s` : "—"; }
 
+// Watching's orders: how to read the value, and the direction it starts in.
+const STATE_RANK = { active: 0, waiting: 1, stopped: 2, problem: 3, done: 4 };
+const WATCH_SORTS = {
+  added: [(t) => t.added_on || 0, -1],
+  progress: [(t) => t.progress ?? 2, 1],
+  name: [(t) => (t.name || "").toLowerCase(), 1],
+  state: [(t) => STATE_RANK[watchGroup(t)] ?? 9, 1],
+  down: [(t) => t.dlspeed || 0, -1],
+  up: [(t) => t.upspeed || 0, -1],
+  eta: [(t) => (t.eta && t.eta < 8640000 ? t.eta : Infinity), 1],
+  size: [(t) => t.size || 0, -1],
+};
+
+function sortWatch(key, flip) {
+  state.watchDir = flip && state.watchSort === key ? -state.watchDir : WATCH_SORTS[key][1];
+  state.watchSort = key;
+  $("#watch-sort").value = key;
+  renderWatch();
+}
+
+function syncWatchPhone(counts, total) {
+  // On a phone the chips fold into one "Show" menu beside a "Tick all" box.
+  $("#watch-phone").hidden = total < 2;
+  const show = $("#watch-show");
+  if (document.activeElement === show) return;
+  put(show, WATCH_CHIPS.filter(([key]) => key === "all" || counts[key] || state.watchFilter === key)
+    .map(([key, label]) => h("option", { value: key, text: `${label} (${key === "all" ? total : counts[key] || 0})` })));
+  show.value = state.watchFilter;
+}
+
 function watchNotice(text, action, bad = false) {
   const box = $("#watch-notice");
   clearTimeout(state.noticeTimer);
@@ -1602,8 +1668,7 @@ function watchNotice(text, action, bad = false) {
   put(box, h("span", { text }),
     action ? h("button", { type: "button", class: "btn quiet small", text: action.label, onclick: () => { box.hidden = true; action.run(); } }) : null,
     h("button", { type: "button", class: "x", "aria-label": "Dismiss", onclick: () => { box.hidden = true; } }));
-  say(text);
-  state.noticeTimer = setTimeout(() => { if (!box.contains(document.activeElement)) box.hidden = true; }, action ? 20000 : 8000);
+  say(text); // it stays until it is dismissed or the next action replaces it
 }
 
 async function torrentAction(action, hashes) {
@@ -1615,7 +1680,8 @@ async function torrentAction(action, hashes) {
   } catch (error) { watchNotice(`${what}: ${error.message}`, null, true); return; }
   if (action === "remove") {
     for (const hash of hashes) state.watchSelected.delete(hash);
-    watchNotice(`Removed ${what} from qBittorrent. What it downloaded stays on disk.`, { label: "Undo", run: () => undoRemove(hashes, what) });
+    const them = hashes.length === 1 ? "it" : "they";
+    watchNotice(`Removed ${what} from qBittorrent. What ${them} downloaded stays on disk.`, { label: "Undo", run: () => undoRemove(hashes, what) });
   } else {
     say(`${what}: ${action === "start" ? "started" : "stopped"}.`);
   }
@@ -1631,7 +1697,9 @@ async function undoRemove(hashes, what) {
       if (["added", "queued", "exists"].includes(result.status)) back += 1; else problem = result.detail || result.status;
     } catch (error) { problem = error.message; }
   }
-  if (back === hashes.length) watchNotice(`${what} ${hashes.length === 1 ? "is" : "are"} back in qBittorrent.`);
+  if (back === hashes.length) {
+    watchNotice(`${what} ${hashes.length === 1 ? "is" : "are"} back in qBittorrent. It checks what is already on disk, then carries on.`);
+  }
   else watchNotice(`${back} of ${hashes.length} came back. ${problem}`, null, true);
   renderWatch();
 }
@@ -1761,19 +1829,16 @@ async function renderWatch() {
   for (const t of all) counts[watchGroup(t)] = (counts[watchGroup(t)] || 0) + 1;
   for (const hash of [...state.watchSelected]) if (!all.some((t) => t.hash === hash)) state.watchSelected.delete(hash);
   const query = state.watchQuery.trim().toLowerCase();
-  const order = {
-    newest: (a, b) => (b.added_on || 0) - (a.added_on || 0),
-    progress: (a, b) => (a.progress ?? 2) - (b.progress ?? 2),
-    name: (a, b) => (a.name || "").localeCompare(b.name || ""),
-    size: (a, b) => (b.size || 0) - (a.size || 0),
-  }[state.watchSort];
+  const [value] = WATCH_SORTS[state.watchSort] || WATCH_SORTS.added;
+  const order = (a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * state.watchDir;
   const rows = all.filter((t) => (state.watchFilter === "all" || watchGroup(t) === state.watchFilter)
     && (!query || (t.name || "").toLowerCase().includes(query))).sort(order);
   state.watchView = rows;
   for (const th of $$("#watch-table th[data-wsort]")) {
     const on = th.dataset.wsort === state.watchSort;
-    th.setAttribute("aria-sort", on ? (["progress", "name"].includes(state.watchSort) ? "ascending" : "descending") : "none");
+    th.setAttribute("aria-sort", on ? (state.watchDir > 0 ? "ascending" : "descending") : "none");
   }
+  syncWatchPhone(counts, all.length);
   $("#watch-empty").hidden = all.length > 0;
   $("#watch-table").hidden = all.length === 0;
   $("#watch-tools").hidden = all.length < 2;
@@ -1803,7 +1868,10 @@ function renderWatchBulk() {
   $("#watch-bulk").hidden = torrents < 2;
   $("#watch-bulk").classList.toggle("idle", !ticked.length);
   setText($("#watch-bulk-count"), ticked.length ? `${ticked.length} ticked` : "None ticked");
-  for (const control of $$("#watch-bulk button")) control.disabled = !ticked.length;
+  const stopped = ticked.filter(isStopped).length;
+  $("#watch-start").disabled = !stopped;
+  $("#watch-stop").disabled = !ticked.length || stopped === ticked.length;
+  $("#watch-remove").disabled = !ticked.length;
   $("#watch-clear").hidden = !ticked.length;
   const tickable = state.watchView.filter((t) => t.kind !== "download");
   const on = tickable.filter((t) => state.watchSelected.has(t.hash)).length;
@@ -1811,6 +1879,10 @@ function renderWatchBulk() {
   all.checked = tickable.length > 0 && on === tickable.length;
   all.indeterminate = on > 0 && on < tickable.length;
   all.disabled = !tickable.length;
+  const phoneAll = $("#watch-phone-all");
+  phoneAll.checked = all.checked;
+  phoneAll.indeterminate = all.indeterminate;
+  phoneAll.disabled = all.disabled;
 }
 
 function tickWatch(hash, on) {
@@ -1889,9 +1961,11 @@ async function renderHistory() {
   $("#history-clear").hidden = batches.length === 0;
   $("#history-meta").textContent = batches.length ? `${plural(batches.length, "batch", "batches")}, newest first, kept on this computer.` : "";
   $("#batches").replaceChildren(...batches.map((batch) => {
-    const at = when(batch.started);
+    const at = when(batch.finished || batch.started); // when it was added, not when it was found
     const names = batch.results.map((r) => r.display_name || r.name || r.source);
-    const total = batch.results.reduce((sum, r) => sum + (r.size || 0), 0);
+    const sent = batch.results.filter((r) => ["added", "queued", "saved", "downloading"].includes(r.status));
+    const there = batch.results.filter((r) => r.status === "exists").length;
+    const total = sent.reduce((sum, r) => sum + (r.size || 0), 0);
     const preview = names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "");
     const details = h("table", { hidden: true, class: "batch-list" },
       h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Name" }), h("th", { scope: "col", text: "Size" }), h("th", { scope: "col", text: "Category" }), h("th", { scope: "col", text: "Status" }))),
@@ -1907,16 +1981,20 @@ async function renderHistory() {
       h("div", { class: "batch-head" },
         h("time", { datetime: new Date(batch.started * 1000).toISOString(), text: at }),
         h("span", { class: "names", title: names.join(", "), text: preview }),
-        h("span", { class: "meta", text: `${surface} · ${plural(batch.results.length, "item", "items")}${total ? ` · ${formatSize(total)}` : ""}` }),
+        h("span", { class: "meta", text: `${surface} · ${sent.length} sent${there ? ` · ${there} already there` : ""}${total ? ` · ${formatSize(total)}` : ""}` }),
         h("span", { class: "actions" }, toggleButton,
-          batch.reloadable ? h("button", { type: "button", class: "link", text: "Load again", "aria-label": `Load the batch from ${at} again`, onclick: () => reloadBatch(batch) }) : null,
-          h("button", { type: "button", class: "link danger", text: "Delete", "aria-label": `Delete the batch from ${at}`, onclick: () => deleteBatch(batch) }))),
+          batch.reloadable ? h("button", { type: "button", class: "link", text: "Load again", "aria-label": `Load the batch ${preview}, from ${at}, again`, onclick: () => reloadBatch(batch) }) : null,
+          h("button", { type: "button", class: "link danger", text: "Delete", "aria-label": `Delete the batch ${preview}, from ${at}`, onclick: () => deleteBatch(batch) }))),
       h("div", { class: "stamps" }, countStamps(batch.counts)),
       details);
   }));
 }
 
 async function reloadBatch(batch) {
+  const unsent = state.batch && state.batch.items.some((i) => editable(i) && state.selected.has(i.id));
+  if ((unsent || $("#input").value.trim()) && !(await confirmDialog("Load this batch instead?",
+    "The list on the Add tab is replaced and its pasted text cleared. Magnets held for their sizes are taken back out of qBittorrent.",
+    "Load batch"))) return;
   try {
     const result = await api("POST", "/api/history/reload", { id: batch.id });
     location.hash = "#add";
@@ -1991,16 +2069,20 @@ function fillSettingsForm() {
   if (form.dataset.dirty) return;
   const d = (state.status && state.status.defaults) || {};
   const select = $("#s-category");
-  put(select, categoryOptions(d.category || ""));
-  select.options[0].textContent = "None: as found in the input";
-  select.value = d.category || "";
+  put(select, categoryOptions(d.category || "", { asFound: true }));
+  select.querySelector('option[value=""]')?.remove(); // the file can't say "no category"
+  select.querySelector('option[value="@input"]').textContent = "As found in the input";
+  select.value = d.category || "@input";
   select.dataset.prev = select.value;
   $("#s-tags").value = (d.tags || []).join(", ");
   $("#s-save").value = d.save_path || "";
   $("#s-save").placeholder = qb().default_save_path || "qBittorrent's default";
   $("#s-paused").checked = Boolean(d.paused);
   $("#s-paused-label").textContent = `Add torrents ${stopWord()}`;
-  $("#s-dir").value = dl().from === "default" ? "" : dl().dir || "";
+  const flag = ["--download-dir", "QBFEED_DOWNLOAD_DIR"].includes(dl().from) ? dl().from : "";
+  $("#s-dir").value = dl().from === "config" ? dl().dir || "" : "";
+  $("#s-dir").placeholder = flag ? `This run uses ${flag}; empty leaves the file as it is` : "~/Downloads";
+  delete $("#s-dir").dataset.edited;
 }
 
 async function saveSettings(event) {
@@ -2018,14 +2100,15 @@ async function saveSettings(event) {
       save_path: $("#s-save").value,
       paused: $("#s-paused").checked,
     },
-    download_dir: $("#s-dir").value,
   };
+  if ($("#s-dir").dataset.edited) body.download_dir = $("#s-dir").value; // never a flag's folder by accident
   try {
     const result = await api("POST", "/api/settings", body);
     delete form.dataset.dirty;
     if (body.defaults.save_path) rememberPath(body.defaults.save_path);
     await loadStatus(true);
-    note.textContent = `Saved in ${result.config}.${result.note ? ` ${result.note}` : ""}`;
+    useSettingsDefaults();
+    note.textContent = result.note ? `Saved. ${result.note}` : "Saved.";
   } catch (error) {
     note.classList.add("bad");
     note.textContent = `Not saved: ${error.message}.`;
@@ -2050,7 +2133,13 @@ function onEscape(event) {
   if (document.querySelector("dialog[open]")) return; // a dialog closes itself
   const target = keyTarget(event);
   if (target.matches("#list-filter, #watch-filter")) {
-    if (!target.value) target.blur(); // an empty filter lets go; a full one is cleared by the browser
+    if (!target.value) { // an empty filter lets go, back to the row you were on; a full one is cleared by the browser
+      target.blur();
+      const row = state.view === "watching"
+        ? state.watchEls.get((state.watchView[state.watchFocus] || {}).hash)
+        : document.querySelector("#rows tr.row.focus");
+      if (row) row.focus();
+    }
     return;
   }
   if (state.view === "add" && state.batch) {
@@ -2074,6 +2163,8 @@ function onEscape(event) {
     state.watchQuery = "";
     $("#watch-filter").value = "";
     renderWatch();
+  } else if (state.view === "watching" && state.watchSelected.size) {
+    tickAllWatch(false);
   }
 }
 
@@ -2124,8 +2215,23 @@ function watchKey(event) {
         tickWatch(t.hash, !state.watchSelected.has(t.hash));
       }
       break;
-    case "a": event.preventDefault(); tickAllWatch(true); break;
+    case "a": {
+      event.preventDefault();
+      const tickable = state.watchView.filter((w) => w.kind !== "download");
+      tickAllWatch(!tickable.every((w) => state.watchSelected.has(w.hash)));
+      break;
+    }
     case "x": event.preventDefault(); tickAllWatch(false); break;
+    case "Delete": case "Backspace": {
+      const hashes = state.watchSelected.size ? [...state.watchSelected] : t && t.kind !== "download" ? [t.hash] : [];
+      if (hashes.length) { event.preventDefault(); torrentAction("remove", hashes); } // Undo backs it
+      break;
+    }
+    case "p": {
+      const picked = state.watchSelected.size ? state.watchRows.filter((w) => state.watchSelected.has(w.hash)) : t && t.kind !== "download" ? [t] : [];
+      if (picked.length) { event.preventDefault(); torrentAction(picked.every(isStopped) ? "start" : "stop", picked.map((w) => w.hash)); }
+      break;
+    }
     case "/": if (!$("#watch-tools").hidden) { event.preventDefault(); $("#watch-filter").focus(); } break;
     default: break;
   }
@@ -2150,11 +2256,20 @@ function selectAllNew() {
 }
 
 function applyBulk(field, value) {
+  let count = 0;
   for (const item of chosenItems()) {
     if (!editable(item) || item.kind === "download") continue;
     setEdit(item, field, value);
+    count += 1;
   }
   if (field === "save_path") rememberPath(value);
+  const what = {
+    category: value ? `Category ${value}` : "No category",
+    tags: value.length ? `Tags ${value.join(", ")}` : "No tags",
+    save_path: value ? `Save path ${shortPath(value, 30)}` : "qBittorrent's save path",
+  }[field];
+  state.bulkDone = `${what} set on ${plural(count, "torrent", "torrents")}.`;
+  say(state.bulkDone);
   renderList();
 }
 
@@ -2203,7 +2318,7 @@ function start() {
   $("#bulk-cat").addEventListener("focus", rememberPrevious);
   $("#bulk-cat").addEventListener("change", (e) => {
     if (e.target.value === "@keep") return;
-    categoryChosen(e.target, (v) => applyBulk("category", v), { keep: "Category…" });
+    categoryChosen(e.target, (v) => { applyBulk("category", v); e.target.value = "@keep"; }, { keep: "Category…" });
   });
   $("#bulk-tags").addEventListener("change", (e) => { applyBulk("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean)); e.target.value = ""; });
   $("#bulk-save").addEventListener("change", (e) => { applyBulk("save_path", e.target.value.trim()); e.target.value = ""; });
@@ -2229,13 +2344,9 @@ function start() {
       $("#new-cat-name").focus();
     }
   });
-  $("#watch-sort").addEventListener("change", (e) => { state.watchSort = e.target.value; renderWatch(); });
+  $("#watch-sort").addEventListener("change", (e) => sortWatch(e.target.value, false));
   for (const button of $$("#watch-table th[data-wsort] button")) {
-    button.addEventListener("click", () => {
-      state.watchSort = button.closest("th").dataset.wsort;
-      $("#watch-sort").value = state.watchSort;
-      renderWatch();
-    });
+    button.addEventListener("click", () => sortWatch(button.closest("th").dataset.wsort, true));
   }
   $("#watch-filter").addEventListener("input", (e) => { state.watchQuery = e.target.value; state.watchFocus = 0; renderWatch(); });
   $("#watch-all").addEventListener("change", (e) => tickAllWatch(e.target.checked));
@@ -2247,11 +2358,14 @@ function start() {
   $("#history-clear").addEventListener("click", clearHistory);
   $("#test-conn").addEventListener("click", testConnection);
   $("#defaults-form").addEventListener("submit", saveSettings);
+  $("#s-dir").addEventListener("input", (e) => { e.target.dataset.edited = "1"; });
+  $("#watch-phone-all").addEventListener("change", (e) => tickAllWatch(e.target.checked));
+  $("#watch-show").addEventListener("change", (e) => { state.watchFilter = e.target.value; state.watchFocus = 0; renderWatch(); });
   $("#defaults-form").addEventListener("input", (e) => { e.currentTarget.dataset.dirty = "1"; $("#s-note").textContent = ""; });
   $("#s-category").addEventListener("focus", rememberPrevious);
   $("#s-category").addEventListener("change", (e) => {
     $("#defaults-form").dataset.dirty = "1";
-    categoryChosen(e.target, () => {});
+    categoryChosen(e.target, () => {}, { asFound: true });
   });
   $("#keys-open").addEventListener("click", () => $("#keys").showModal());
   // A file dropped anywhere on the page is read and searched at once.

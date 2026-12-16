@@ -148,6 +148,15 @@ class SettingsTest(WebTestCase):
         cleared = config.load(str(self.config_path()))
         self.assertEqual((cleared.defaults.category, cleared.download_dir_from), (None, "default"))
 
+    def test_saving_without_the_folder_leaves_it_alone(self):
+        folder = Path(self.tmp.name) / "kept"
+        folder.mkdir()
+        self.call("POST", "/api/settings", {"defaults": {}, "download_dir": str(folder)})
+        status, result, _ = self.call("POST", "/api/settings", {"defaults": {"tags": "x"}})
+        self.assertEqual((status, result["note"]), (200, ""))
+        saved = config.load(str(self.config_path()))
+        self.assertEqual((saved.download_dir, saved.defaults.tags), (folder, ("x",)))
+
     def test_settings_refuse_what_they_cannot_keep(self):
         cases = [
             ({"defaults": {"category": "/films"}}, "category"),

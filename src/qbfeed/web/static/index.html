@@ -68,7 +68,7 @@
         <legend>For every torrent found</legend>
         <div class="grid2">
           <div><label for="d-category">Category</label><select id="d-category"></select></div>
-          <div><label for="d-tags">Tags</label><input id="d-tags" list="tag-list" placeholder="inbox, linux" autocomplete="off"></div>
+          <div><label for="d-tags">Tags</label><input id="d-tags" list="tag-list" placeholder="none, e.g. inbox" autocomplete="off"></div>
         </div>
         <label for="d-save">Save path</label>
         <input id="d-save" class="mono" list="path-list" autocomplete="off">
@@ -84,23 +84,23 @@
           <h2 id="list-title" tabindex="-1">Nothing found yet</h2>
           <p class="meta" id="list-meta"></p>
           <button type="button" class="link" id="paste-edit" hidden>Edit paste</button>
+          <div class="filter" id="list-filter-wrap" hidden>
+            <label class="sr-only" for="list-filter">Filter by name</label>
+            <input id="list-filter" type="search" placeholder="Filter by name  /" autocomplete="off">
+          </div>
         </div>
         <div class="list-tools">
           <div class="chips" id="chips" role="group" aria-label="Show" hidden></div>
           <button type="button" class="btn quiet small" id="fetch-all" hidden title="Each magnet waits in qBittorrent, stopped, until its file list arrives. The ones you don't add are taken back out."></button>
           <span class="hint" id="fetch-note" hidden>They wait in qBittorrent, stopped, until you add them.</span>
           <span class="asking hint" id="fetch-wait" hidden></span>
-          <div class="filter" id="list-filter-wrap" hidden>
-            <label class="sr-only" for="list-filter">Filter by name</label>
-            <input id="list-filter" type="search" placeholder="Filter by name  /" autocomplete="off">
-          </div>
         </div>
         <div class="phone-tools" id="phone-tools" hidden>
           <label class="check"><input type="checkbox" id="phone-all"> Tick all</label>
           <label class="sr-only" for="phone-show">Show</label>
           <select id="phone-show"></select>
           <label class="sr-only" for="phone-sort">Sort</label>
-          <select id="phone-sort"><option value="">As found</option><option value="name">Name</option><option value="size">Largest first</option></select>
+          <select id="phone-sort"><option value="">Order: as found</option><option value="name">Order: name</option><option value="size">Order: largest first</option></select>
         </div>
         <div class="bulk" id="bulk" role="group" aria-label="Change the ticked torrents together" hidden>
           <span id="bulk-count"></span>
@@ -113,6 +113,7 @@
             <label class="sr-only" for="bulk-save">Save path for the ticked torrents</label>
             <input id="bulk-save" class="mono" list="path-list" placeholder="Save path…" autocomplete="off">
           </span>
+          <span class="bulk-done" id="bulk-done" role="status"></span>
         </div>
       </div>
       <p class="notice" id="list-notice" hidden></p>
@@ -167,8 +168,13 @@
         <div class="list-tools" id="watch-tools" hidden>
           <div class="chips" id="watch-chips" role="group" aria-label="Show"></div>
           <label for="watch-sort" class="inline-label">Sort</label>
-          <select id="watch-sort"><option value="newest">Newest first</option><option value="progress">Least done first</option><option value="name">Name</option><option value="size">Largest first</option></select>
+          <select id="watch-sort"><option value="added">Newest first</option><option value="progress">Least done first</option><option value="name">Name</option><option value="state">State</option><option value="down">Fastest down</option><option value="up">Fastest up</option><option value="eta">Soonest done</option><option value="size">Largest first</option></select>
           <div class="filter"><label class="sr-only" for="watch-filter">Filter by name</label><input id="watch-filter" type="search" placeholder="Filter by name  /" autocomplete="off"></div>
+        </div>
+        <div class="phone-tools" id="watch-phone" hidden>
+          <label class="check"><input type="checkbox" id="watch-phone-all"> Tick all</label>
+          <label class="sr-only" for="watch-show">Show</label>
+          <select id="watch-show"></select>
         </div>
         <div class="bulk" id="watch-bulk" role="group" aria-label="Start, stop or remove the ticked torrents" hidden>
           <span id="watch-bulk-count"></span>
@@ -185,10 +191,12 @@
         <thead><tr>
           <th scope="col" class="c-inc"><input type="checkbox" id="watch-all" aria-label="Tick every torrent shown"></th>
           <th scope="col" class="c-name" data-wsort="name" aria-sort="none"><button type="button" class="sort">Name</button></th>
-          <th scope="col" class="c-prog" data-wsort="progress" aria-sort="none"><button type="button" class="sort">Progress</button></th><th scope="col" class="c-state">State</th>
-          <th scope="col" class="num c-down">Down</th><th scope="col" class="num c-up">Up</th><th scope="col" class="num c-eta">Time left</th>
+          <th scope="col" class="c-prog" data-wsort="progress" aria-sort="none"><button type="button" class="sort">Progress</button></th><th scope="col" class="c-state" data-wsort="state" aria-sort="none"><button type="button" class="sort">State</button></th>
+          <th scope="col" class="num c-down" data-wsort="down" aria-sort="none"><button type="button" class="sort">Down</button></th>
+          <th scope="col" class="num c-up" data-wsort="up" aria-sort="none"><button type="button" class="sort">Up</button></th>
+          <th scope="col" class="num c-eta" data-wsort="eta" aria-sort="none"><button type="button" class="sort">Time left</button></th>
           <th scope="col" class="num c-size" data-wsort="size" aria-sort="none"><button type="button" class="sort">Size</button></th>
-          <th scope="col" class="num c-added" data-wsort="newest" aria-sort="none"><button type="button" class="sort">Added</button></th><th scope="col" class="c-act"><span class="sr-only">Actions</span></th>
+          <th scope="col" class="num c-added" data-wsort="added" aria-sort="none"><button type="button" class="sort">Added</button></th><th scope="col" class="c-act"><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody id="watch-rows"></tbody>
       </table>
@@ -216,7 +224,7 @@
           <p class="hint">What every Find starts with, and where qbfeed saves links to files. They are saved in the config file and used by the command line, the terminal and this page.</p>
           <div class="grid2">
             <div><label for="s-category">Category</label><select id="s-category"></select></div>
-            <div><label for="s-tags">Tags</label><input id="s-tags" list="tag-list" autocomplete="off" placeholder="inbox, linux"></div>
+            <div><label for="s-tags">Tags</label><input id="s-tags" list="tag-list" autocomplete="off" placeholder="none, e.g. inbox"></div>
           </div>
           <label for="s-save">Save path for torrents</label>
           <input id="s-save" class="mono" list="path-list" autocomplete="off">
@@ -251,7 +259,7 @@
     <h2 id="new-cat-title">New category</h2>
     <label for="new-cat-name">Name</label>
     <input id="new-cat-name" autocomplete="off" maxlength="120" autofocus>
-    <p class="hint">qBittorrent creates it when the first torrent in it is added. It saves to qBittorrent's default folder unless you give a save path.</p>
+    <p class="hint">qBittorrent creates it when the first torrent in it is added. It saves to qBittorrent's default folder; a row's Details can give it another save path.</p>
     <p class="error" id="new-cat-error" role="alert"></p>
     <div class="dialog-actions"><button type="button" class="btn quiet" id="new-cat-cancel">Cancel</button><button class="btn primary" value="ok">Use this category</button></div>
   </form>
@@ -272,7 +280,7 @@
       <dt><kbd>Esc</kbd></dt><dd>Close the details, then clear the filter; while adding, press it twice to stop</dd>
       <dt><kbd>?</kbd></dt><dd>Show these keys</dd>
     </dl>
-    <p class="hint">On Watching, <kbd>j</kbd> <kbd>k</kbd>, <kbd>Space</kbd>, <kbd>a</kbd>, <kbd>x</kbd> and <kbd>/</kbd> work the same way; the bar above the list starts, stops or removes the ticked torrents.</p>
+    <p class="hint">On Watching, <kbd>j</kbd> <kbd>k</kbd>, <kbd>Space</kbd>, <kbd>a</kbd>, <kbd>x</kbd>, <kbd>/</kbd> and <kbd>Esc</kbd> work the same way; <kbd>p</kbd> starts or stops and <kbd>Delete</kbd> removes the ticked torrents (or the row you are on), with Undo.</p>
     <h3>Stickers</h3>
     <dl class="keys stamps-legend">
       <dt><span class="stamp would_add"><span class="w">Would add</span></span></dt><dd>Not added yet. Ticked rows are added when you press Add.</dd>

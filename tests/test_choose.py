@@ -235,6 +235,15 @@ class ChooseWebTest(WebTestCase):
         self.assertEqual([f["priority"] for f in self.fake.state.files[HASH_A]], [1, 1, 0])
         self.assertNotIn(self.fake.state.torrents[HASH_A]["state"], ("downloading",))
 
+    def test_a_held_magnet_never_shows_on_watching_even_after_a_link_add(self):
+        data, _ = multi_file_torrent()
+        self.files.files["/t/pack.torrent"] = {"body": b"not read in memory"}
+        batch = self.call("POST", "/api/find", {"text": f"{self.files.url}/t/pack.torrent\n"})[1]
+        self.call("POST", "/api/add", {"batch": batch["batch"], "id": batch["items"][0]["id"]})
+        self.hold_and_wait(magnet(HASH_A, "Big+Buck+Bunny") + "\n")
+        hashes = [t["hash"] for t in self.call("GET", "/api/watch")[1]["torrents"]]
+        self.assertNotIn(HASH_A, hashes)
+
     def test_watching_controls_only_reach_torrents_added_here(self):
         text = magnet(HASH_A, "Big+Buck+Bunny") + "\n"
         batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]
