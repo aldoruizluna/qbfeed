@@ -530,6 +530,9 @@ tr.more > td > * { background: var(--panel-2); }
 .ignored summary { cursor: pointer; font-weight: 700; }
 .ignored ul { margin: 10px 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; word-break: break-all; }
 .ignored .btn { margin-top: 4px; }
+.already summary .mark { width: 20px; height: 20px; vertical-align: -5px; margin-left: 2px; }
+.already ul { word-break: normal; overflow-wrap: anywhere; }
+.already .name-line { font-weight: 700; color: var(--ink); }
 
 /* The Add bar: holographic, always in reach at the foot of the sheet. */
 .addbar {
@@ -601,6 +604,11 @@ tr.more > td > * { background: var(--panel-2); }
 .settings dt { color: var(--mute); font-weight: 700; }
 .settings dd { margin: 0; overflow-wrap: anywhere; }
 .settings code { overflow-wrap: anywhere; word-break: break-all; }
+.settings-form { display: grid; gap: 6px; max-width: 640px; }
+.settings-form > label { margin-top: 8px; }
+.settings-form > label.check { margin-top: 12px; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
+.note.bad { color: var(--bad); font-weight: 700; }
 .test { display: flex; align-items: center; gap: 12px; }
 .view-login { display: grid; place-items: center; min-height: 60vh; }
 .login { padding: 28px; width: min(400px, 100%); display: grid; gap: 12px; }

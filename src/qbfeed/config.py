@@ -67,6 +67,7 @@ class Settings:
     password_from: str = ""
     web_password_hash: str | None = None
     download_dir: Path = field(default_factory=lambda: Path.home() / "Downloads")
+    download_dir_from: str = "default"  # --download-dir, QBFEED_DOWNLOAD_DIR, config or default
     _resolved: bool = field(default=False, repr=False)
 
     def password(self) -> str | None:
@@ -183,9 +184,16 @@ def load(
     file_dir = _text(raw_downloads, "dir", f"{name} [downloads]")
     if download_dir is not None and not download_dir.strip():
         raise ConfigError("--download-dir is empty")
-    chosen = download_dir or env.get("QBFEED_DOWNLOAD_DIR") or file_dir
-    if chosen:
-        settings.download_dir = Path(chosen).expanduser()
+    sources = (
+        (download_dir, "--download-dir"),
+        (env.get("QBFEED_DOWNLOAD_DIR"), "QBFEED_DOWNLOAD_DIR"),
+        (file_dir, "config"),
+    )
+    for chosen, source in sources:
+        if chosen:
+            settings.download_dir = Path(chosen).expanduser()
+            settings.download_dir_from = source
+            break
     return settings
 
 
@@ -321,22 +329,129 @@ def run_password_command(command: str) -> str:
 
 def set_web_password_hash(path: Path, password_hash: str) -> None:
     """Write [web] password_hash into the config file, keeping everything else as it is."""
+    set_tables(path, {"web": {"password_hash": password_hash}})
+
+
+def toml_string(value: str) -> str:
+    """A TOML basic string, with quotes, backslashes and control characters escaped."""
+    named = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    out = []
+    for ch in value:
+        if ch in named:
+            out.append(named[ch])
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def toml_literal(value: object) -> str:
+    """A value written for the config file: text, true/false, a number or a list of text."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return toml_string(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(toml_string(str(v)) for v in value) + "]"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    raise TypeError(f"cannot write {type(value).__name__} to the config file")
+
+
+def _value_still_open(text: str) -> str:
+    """What a value that starts on this line still waits for on later lines: "]", a triple
+    quote, or "" when the line is complete."""
+    value = text.split("=", 1)[1].strip() if "=" in text else ""
+    for quote in ('"""', "'''"):
+        if value.startswith(quote) and value.count(quote) == 1:
+            return quote
+    depth, in_string, escaped = 0, "", False
+    for ch in value:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\" and in_string == '"':
+                escaped = True
+            elif ch == in_string:
+                in_string = ""
+        elif ch in "\"'":
+            in_string = ch
+        elif ch == "#":
+            break
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+    return "]" if depth > 0 else ""
+
+
+def set_tables(path: Path, tables: dict[str, dict[str, object | None]]) -> None:
+    """Set keys in tables of the config file, keeping every other line, comment and table
+    as it is. A value of None removes the key. The file is checked to read back as written
+    before it replaces the old one, and is readable only by its owner."""
     lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    pending = {name: dict(values) for name, values in tables.items()}
     out: list[str] = []
-    in_web = False
+    current: str | None = None
+    waiting = ""  # the rest of a value being removed, spread over several lines
+
+    def close_table() -> None:
+        if current not in pending:
+            return
+        trailing = []
+        while out and not out[-1].strip():
+            trailing.append(out.pop())
+        for key, value in pending.pop(current).items():
+            if value is not None:
+                out.append(f"{key} = {toml_literal(value)}")
+        out.extend(trailing)
+
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            in_web = stripped == "[web]"
-            if in_web:
-                continue
-        if in_web:
+        if waiting:
+            if waiting in stripped:
+                waiting = ""
+            continue
+        if stripped.startswith("[") and not stripped.startswith("[[") and stripped.endswith("]"):
+            close_table()
+            current = stripped[1:-1].strip()
+            out.append(line)
+            continue
+        key = stripped.split("=", 1)[0].strip().strip('"') if "=" in stripped else ""
+        if current in tables and key in tables[current] and not stripped.startswith("#"):
+            waiting = _value_still_open(stripped)
+            value = pending.get(current, {}).pop(key, None)
+            if value is not None:
+                out.append(f"{key} = {toml_literal(value)}")
             continue
         out.append(line)
-    while out and not out[-1].strip():
-        out.pop()
-    out += ["", "[web]", f'password_hash = "{password_hash}"', ""]
+    close_table()
+    for name, values in pending.items():  # tables the file does not have yet
+        rows = [f"{key} = {toml_literal(v)}" for key, v in values.items() if v is not None]
+        if rows:
+            while out and not out[-1].strip():
+                out.pop()
+            out += ["", f"[{name}]", *rows]
+    text = "\n".join(out).strip("\n") + "\n"
+    try:
+        written = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(
+            f"{short_path(path)} could not be updated safely ({exc}); edit it by hand"
+        ) from exc
+    for name, values in tables.items():
+        table = written.get(name, {})
+        expected = {k: list(v) if isinstance(v, tuple) else v for k, v in values.items()}
+        if not isinstance(table, dict) or any(table.get(k) != v for k, v in expected.items()):
+            raise ConfigError(
+                f"{short_path(path)} could not be updated safely; edit [{name}] by hand"
+            )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(out).lstrip("\n"), encoding="utf-8")
+    scratch = path.with_name(path.name + ".new")
+    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(scratch, path)
     if not sys.platform.startswith("win"):
         os.chmod(path, 0o600)

@@ -116,6 +116,87 @@ class PageTest(WebTestCase):
         self.assertNotIn("password", json.dumps(payload).lower().replace("password_command", ""))
 
 
+class SettingsTest(WebTestCase):
+    def config_path(self):
+        return Path(os.environ["XDG_CONFIG_HOME"]) / "qbfeed" / "config.toml"
+
+    def test_settings_change_the_defaults_and_the_download_folder(self):
+        folder = Path(self.tmp.name) / "files"
+        folder.mkdir()
+        body = {
+            "defaults": {
+                "category": "linux",
+                "tags": "iso, inbox",
+                "save_path": "/data/isos",
+                "paused": True,
+            },
+            "download_dir": str(folder),
+        }
+        status, result, _ = self.call("POST", "/api/settings", body)
+        self.assertEqual((status, result["ok"], result["note"]), (200, True, ""))
+        saved = config.load(str(self.config_path()))
+        self.assertEqual(saved.defaults.category, "linux")
+        self.assertEqual(saved.defaults.tags, ("iso", "inbox"))
+        self.assertEqual((saved.defaults.save_path, saved.defaults.paused), ("/data/isos", True))
+        self.assertEqual(saved.download_dir, folder)
+        self.assertEqual(oct(os.stat(self.config_path()).st_mode & 0o777), "0o600")
+        status_now = self.call("GET", "/api/status")[1]
+        self.assertEqual(status_now["defaults"]["category"], "linux")
+        self.assertEqual(status_now["downloads"]["from"], "config")
+        # Clearing a field removes it from the file.
+        self.call("POST", "/api/settings", {"defaults": {"category": ""}, "download_dir": ""})
+        cleared = config.load(str(self.config_path()))
+        self.assertEqual((cleared.defaults.category, cleared.download_dir_from), (None, "default"))
+
+    def test_settings_refuse_what_they_cannot_keep(self):
+        cases = [
+            ({"defaults": {"category": "/films"}}, "category"),
+            ({"download_dir": "relative/folder"}, "full path"),
+            ({"download_dir": str(Path(self.tmp.name) / "nowhere")}, "not a folder"),
+            ({"defaults": {"save_path": "bad\x07path"}}, "characters"),
+        ]
+        for body, words in cases:
+            with self.subTest(body=body):
+                status, result, _ = self.call("POST", "/api/settings", body)
+                self.assertEqual(status, 400)
+                self.assertIn(words, result["error"]["message"])
+        self.assertFalse(self.config_path().exists())
+
+
+class ConfigWriteTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "config.toml"
+
+    def test_only_the_named_keys_change(self):
+        self.path.write_text(
+            '# my qBittorrent\nurl = "http://nas:8080"\n\n[defaults]\n# keep me\n'
+            'category = "old"\ntags = [\n  "a",\n  "b",\n]\npaused = true\n\n'
+            '[web]\npassword_hash = "x"\n',
+            encoding="utf-8",
+        )
+        config.set_tables(
+            self.path,
+            {"defaults": {"category": 'say "hi" \\ there', "tags": ["c"], "paused": None}},
+        )
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("# my qBittorrent", text)
+        self.assertIn("# keep me", text)
+        self.assertIn('password_hash = "x"', text)
+        settings = config.load(str(self.path))
+        self.assertEqual(settings.url, "http://nas:8080")
+        self.assertEqual(settings.defaults.category, 'say "hi" \\ there')
+        self.assertEqual((settings.defaults.tags, settings.defaults.paused), (("c",), None))
+
+    def test_a_file_it_cannot_update_safely_is_left_alone(self):
+        original = 'defaults = { category = "x" }\n'
+        self.path.write_text(original, encoding="utf-8")
+        with self.assertRaises(config.ConfigError):
+            config.set_tables(self.path, {"defaults": {"category": "y"}})
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+
 class FlowTest(WebTestCase):
     def find(self, text="", files=None, **extra):
         status, payload, _ = self.call(

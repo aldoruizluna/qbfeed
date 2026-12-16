@@ -346,7 +346,11 @@ class State:
             free = shutil.disk_usage(folder if folder.exists() else folder.parent).free
         except OSError:
             free = None
-        return {"dir": short_home(folder), "free_space": free}
+        return {
+            "dir": short_home(folder),
+            "free_space": free,
+            "from": self.settings.download_dir_from,
+        }
 
 
 def error_info(exc: QBittorrentError) -> dict[str, str]:
@@ -606,6 +610,64 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     "downloads": state.download_status(),
                 },
             )
+
+        def api_settings(self) -> None:
+            """Change the defaults and the download folder, in the config file."""
+            data = self.read_json()
+            raw = data.get("defaults") if isinstance(data.get("defaults"), dict) else {}
+
+            def text(value: Any, what: str) -> str:
+                value = str(value or "").strip()
+                if len(value) > 4096 or any(ord(ch) < 0x20 for ch in value):
+                    raise HTTPError(400, f"the {what} holds characters a setting can't")
+                return value
+
+            category = text(raw.get("category"), "category")
+            if category and not valid_category(category):
+                raise HTTPError(
+                    400,
+                    "a category can't hold a backslash, two slashes in a row, "
+                    "or start or end with a slash",
+                )
+            tags = [text(t, "tags") for t in clean_tags(raw.get("tags"))]
+            save_path = text(raw.get("save_path"), "save path")
+            paused = raw.get("paused")
+            if paused not in (True, False, None):
+                raise HTTPError(400, "stopped must be true or false")
+            folder_text = text(data.get("download_dir"), "download folder")
+            folder = Path(folder_text).expanduser() if folder_text else None
+            if folder is not None and not folder.is_absolute():
+                raise HTTPError(400, "the download folder must be a full path, such as ~/Downloads")
+            if folder is not None and not folder.is_dir():
+                raise HTTPError(400, f"{short_home(folder)} is not a folder on this computer")
+            path = state.settings.config_path or config.default_config_path()[0]
+            values = {
+                "defaults": {
+                    "category": category or None,
+                    "tags": tags or None,
+                    "save_path": save_path or None,
+                    "paused": True if paused else None,
+                },
+                "downloads": {"dir": str(folder) if folder else None},
+            }
+            try:
+                config.set_tables(path, values)
+            except (OSError, config.ConfigError) as exc:
+                raise HTTPError(500, f"the settings could not be saved: {exc}") from exc
+            state.settings.config_path = path
+            state.settings.defaults = Meta(
+                category or None, tuple(tags), save_path or None, True if paused else None
+            )
+            note = ""
+            if state.settings.download_dir_from in ("--download-dir", "QBFEED_DOWNLOAD_DIR"):
+                note = (
+                    f"{state.settings.download_dir_from} still chooses the download folder "
+                    "while this qbfeed runs."
+                )
+            else:
+                state.settings.download_dir = folder or Path.home() / "Downloads"
+                state.settings.download_dir_from = "config" if folder else "default"
+            self.send_json(200, {"ok": True, "config": state.settings.config_name(), "note": note})
 
         def api_find(self) -> None:
             data = self.read_json()
@@ -913,6 +975,7 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
     ROUTES = {
         ("GET", "/api/status"): Handler.api_status,
         ("POST", "/api/find"): Handler.api_find,
+        ("POST", "/api/settings"): Handler.api_settings,
         ("POST", "/api/add"): Handler.api_add,
         ("POST", "/api/finish"): Handler.api_finish,
         ("POST", "/api/download/stop"): Handler.api_download_stop,
@@ -1009,6 +1072,17 @@ def defaults_from(data: dict[str, Any], settings: config.Settings) -> Meta:
         tags=base.tags if tags is None else tuple(t for t in clean_tags(tags)),
         save_path=base.save_path if save_path is None else (str(save_path).strip() or None),
         paused=base.paused if paused is None else bool(paused),
+    )
+
+
+def valid_category(name: str) -> bool:
+    """qBittorrent's rule for category names (they may nest with single slashes)."""
+    return (
+        bool(name)
+        and "\\" not in name
+        and "//" not in name
+        and not name.startswith("/")
+        and not name.endswith("/")
     )
 
 

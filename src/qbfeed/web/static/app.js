@@ -699,6 +699,7 @@ async function pollBatch() {
 const signature = (i) => JSON.stringify([i.size, i.name, i.file_count, i.status, i.fetching, i.detail, i.problem]);
 
 function mergeRows(rows, all = false) {
+  let refold = false; // a row found to be already there leaves the list for the fold line
   for (const row of rows) {
     const item = state.batch.items.find((i) => i.id === row.id);
     if (!item) continue;
@@ -709,7 +710,7 @@ function mergeRows(rows, all = false) {
     if (["would_add", "exists", "held"].includes(item.status)) {
       if (row.status !== item.status) {
         item.status = row.status;
-        if (row.status === "exists") state.selected.delete(item.id);
+        if (row.status === "exists") { state.selected.delete(item.id); refold = refold || folded(item); }
       }
       item.detail = row.detail || "";
       // A link that can't be read is left out until it can be.
@@ -718,6 +719,7 @@ function mergeRows(rows, all = false) {
     }
     if (all || signature(item) !== before) refreshRow(item);
   }
+  if (refold && state.filter === "all") { renderList(); return; }
   renderHead();
   updateBudget();
 }
@@ -729,6 +731,10 @@ function editable(item) {
 }
 
 function problemOf(item) { return item.problem || item.clientProblem || ""; }
+
+// Found already there before anything was sent: folded into one line under the list.
+// A row that turns out to exist only when it is sent keeps its place.
+function folded(item) { return item.status === "exists" && !item.stamped; }
 
 function categoryNamesSignature() {
   return [...Object.keys(qb().categories || {}), ...state.extraCats].sort().join("|");
@@ -754,7 +760,7 @@ function chipOf(item) {
 function visibleItems() {
   if (!state.batch) return [];
   const query = state.query.trim().toLowerCase();
-  let items = state.batch.items.filter((item) => (state.filter === "all" || chipOf(item) === state.filter)
+  let items = state.batch.items.filter((item) => (state.filter === "all" ? !folded(item) : chipOf(item) === state.filter)
     && (!query || (editValue(item, "rename") || item.display_name || "").toLowerCase().includes(query)));
   if (state.sort.key) {
     const value = state.sort.key === "size" ? (i) => chosenSize(i) || -1 : (i) => (i.display_name || "").toLowerCase();
@@ -866,7 +872,10 @@ function renderList() {
   const visible = visibleItems();
   state.focus = Math.min(Math.max(state.focus, 0), Math.max(visible.length - 1, 0));
   $("#rows").replaceChildren(...visible.flatMap((item, index) => renderRow(item, index)));
-  $("#filtered-out").hidden = visible.length > 0 || !items.length;
+  const onlyFolded = !visible.length && state.filter === "all" && items.some(folded);
+  $("#found").hidden = !items.length || onlyFolded;
+  $("#filtered-out").hidden = visible.length > 0 || !items.length || onlyFolded;
+  renderAlready(onlyFolded);
   renderIgnored();
   updateBudget();
   observeReview();
@@ -1152,6 +1161,20 @@ async function toggleSource(item, button) {
     button.textContent = "Hide source";
     button.setAttribute("aria-expanded", "true");
   } catch (error) { rowProblem(item, error); }
+}
+
+function renderAlready(onlyFolded) {
+  const rows = state.filter === "all" ? state.batch.items.filter(folded) : [];
+  const box = $("#already");
+  box.hidden = !rows.length;
+  if (!rows.length) return;
+  if (onlyFolded) box.open = true; // nothing else to show: the line opens itself
+  const where = (i) => i.detail || (i.kind === "download" ? "already in the download folder" : "already in qBittorrent");
+  put(box,
+    h("summary", {}, mark("exists"), ` Already there: ${countPhrase(rows)}. Nothing is sent for ${rows.length === 1 ? "it" : "them"}.`),
+    h("ul", {}, rows.map((i) => h("li", {}, h("span", { class: "name-line", text: i.display_name }), h("span", { class: "hint", text: ` · ${where(i)}` })))),
+    h("button", { type: "button", class: "link", text: "Show them as rows",
+      onclick: () => { state.filter = "exists"; state.focus = 0; renderList(); } }));
 }
 
 function renderIgnored() {
@@ -1940,18 +1963,14 @@ function renderSettings() {
     ["Default save path", h("code", { text: info.default_save_path || "—" })],
     ["Free space", formatSize(info.free_space) || "—"],
   ]));
-  const d = status.defaults || {};
-  $("#settings-defaults").replaceChildren(...rows([
-    ["Category", d.category || "as found in the input"],
-    ["Tags", d.tags && d.tags.length ? d.tags.join(", ") : "none"],
-    ["Save path", d.save_path ? h("code", { text: d.save_path }) : "qBittorrent's default"],
-    [stopWord()[0].toUpperCase() + stopWord().slice(1), d.paused ? "yes" : "no"],
-  ]));
-  $("#settings-config").replaceChildren("Change these and the qBittorrent address in ", h("code", { text: status.config }),
-    ", or with QBT_URL, QBT_USERNAME and QBT_PASSWORD. The qBittorrent password never reaches this page. ",
-    "The Add tab also remembers the category, tags and save paths you used last, in this browser.");
+  fillSettingsForm();
+  $("#settings-config").replaceChildren("Settings live in ", h("code", { text: status.config }),
+    ". The qBittorrent address and login are changed there, or with QBT_URL, QBT_USERNAME and QBT_PASSWORD; ",
+    "the qBittorrent password never reaches this page. The Add tab also remembers the category, tags and ",
+    "save paths you used last, in this browser.");
+  const from = { "--download-dir": "set by --download-dir", QBFEED_DOWNLOAD_DIR: "set by QBFEED_DOWNLOAD_DIR" }[dl().from];
   $("#settings-downloads").replaceChildren(...rows([
-    ["Folder", h("code", { text: dl().dir || "—" })],
+    ["Folder", [h("code", { text: dl().dir || "—" }), from ? h("span", { class: "hint", text: ` (${from})` }) : null]],
     ["Free space", formatSize(dl().free_space) || "—"],
   ]));
   $("#settings-web").replaceChildren(...rows([
@@ -1962,6 +1981,55 @@ function renderSettings() {
   $("#settings-history").replaceChildren("Batches are kept in ", h("code", { text: status.history }),
     ", readable only by you. Sources can hold private tracker passkeys; forget the history to remove them. ",
     h("button", { type: "button", class: "link danger", text: "Forget all history", onclick: clearHistory }));
+}
+
+function fillSettingsForm() {
+  // The form shows what is saved, unless it is being edited.
+  const form = $("#defaults-form");
+  if (form.dataset.dirty) return;
+  const d = (state.status && state.status.defaults) || {};
+  const select = $("#s-category");
+  put(select, categoryOptions(d.category || ""));
+  select.options[0].textContent = "None: as found in the input";
+  select.value = d.category || "";
+  select.dataset.prev = select.value;
+  $("#s-tags").value = (d.tags || []).join(", ");
+  $("#s-save").value = d.save_path || "";
+  $("#s-save").placeholder = qb().default_save_path || "qBittorrent's default";
+  $("#s-paused").checked = Boolean(d.paused);
+  $("#s-paused-label").textContent = `Add torrents ${stopWord()}`;
+  $("#s-dir").value = dl().from === "default" ? "" : dl().dir || "";
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  const form = $("#defaults-form");
+  const note = $("#s-note");
+  const button = $("#s-submit");
+  button.disabled = true;
+  note.classList.remove("bad");
+  note.textContent = "Saving…";
+  const body = {
+    defaults: {
+      category: $("#s-category").value.startsWith("@") ? "" : $("#s-category").value,
+      tags: $("#s-tags").value,
+      save_path: $("#s-save").value,
+      paused: $("#s-paused").checked,
+    },
+    download_dir: $("#s-dir").value,
+  };
+  try {
+    const result = await api("POST", "/api/settings", body);
+    delete form.dataset.dirty;
+    if (body.defaults.save_path) rememberPath(body.defaults.save_path);
+    await loadStatus(true);
+    note.textContent = `Saved in ${result.config}.${result.note ? ` ${result.note}` : ""}`;
+  } catch (error) {
+    note.classList.add("bad");
+    note.textContent = `Not saved: ${error.message}.`;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function testConnection() {
@@ -2176,6 +2244,13 @@ function start() {
   $("#banner-close").addEventListener("click", hideBanner);
   $("#history-clear").addEventListener("click", clearHistory);
   $("#test-conn").addEventListener("click", testConnection);
+  $("#defaults-form").addEventListener("submit", saveSettings);
+  $("#defaults-form").addEventListener("input", (e) => { e.currentTarget.dataset.dirty = "1"; $("#s-note").textContent = ""; });
+  $("#s-category").addEventListener("focus", rememberPrevious);
+  $("#s-category").addEventListener("change", (e) => {
+    $("#defaults-form").dataset.dirty = "1";
+    categoryChosen(e.target, () => {});
+  });
   $("#keys-open").addEventListener("click", () => $("#keys").showModal());
   // A file dropped anywhere on the page is read and searched at once.
   let dragDepth = 0;

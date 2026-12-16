@@ -144,6 +144,7 @@
           <tbody id="rows"></tbody>
         </table>
         <p class="hint filtered-out" id="filtered-out" hidden>No row matches this filter.</p>
+        <details class="ignored already" id="already" hidden></details>
         <details class="ignored" id="ignored" hidden></details>
       </div>
       <div class="addbar" id="addbar">
@@ -210,8 +211,27 @@
     <div class="panel wide settings">
       <h2 id="settings-title">Settings</h2>
       <section aria-labelledby="s-conn"><h3 id="s-conn">qBittorrent</h3><dl id="settings-conn"></dl><p class="test"><button class="btn quiet" type="button" id="test-conn">Test connection</button> <span id="test-result" aria-live="polite"></span></p></section>
-      <section aria-labelledby="s-def"><h3 id="s-def">Defaults</h3><dl id="settings-defaults"></dl><p class="hint" id="settings-config"></p></section>
-      <section aria-labelledby="s-dl"><h3 id="s-dl">Downloads</h3><dl id="settings-downloads"></dl><p class="hint">Links to files (an .iso, .zip, .mp4, .pdf…) are saved here by qbfeed itself; qBittorrent only handles torrents. Change the folder with <code>--download-dir</code>, <code>QBFEED_DOWNLOAD_DIR</code> or <code>[downloads] dir</code> in the config file.</p></section>
+      <section aria-labelledby="s-def"><h3 id="s-def">Defaults</h3>
+        <form class="settings-form" id="defaults-form" novalidate>
+          <p class="hint">What every Find starts with, and where qbfeed saves links to files. They are saved in the config file and used by the command line, the terminal and this page.</p>
+          <div class="grid2">
+            <div><label for="s-category">Category</label><select id="s-category"></select></div>
+            <div><label for="s-tags">Tags</label><input id="s-tags" list="tag-list" autocomplete="off" placeholder="inbox, linux"></div>
+          </div>
+          <label for="s-save">Save path for torrents</label>
+          <input id="s-save" class="mono" list="path-list" autocomplete="off">
+          <label class="check"><input type="checkbox" id="s-paused"> <span id="s-paused-label">Add torrents stopped</span></label>
+          <label for="s-dir">Folder for links to files</label>
+          <input id="s-dir" class="mono" autocomplete="off" placeholder="~/Downloads">
+          <p class="hint">qbfeed saves links to files (an .iso, .zip, .mp4, .pdf…) here itself; qBittorrent only handles torrents.</p>
+          <div class="form-actions">
+            <button class="btn primary" type="submit" id="s-submit"><span class="label">Save settings</span></button>
+            <p class="note" id="s-note" role="status"></p>
+          </div>
+        </form>
+        <p class="hint" id="settings-config"></p>
+      </section>
+      <section aria-labelledby="s-dl"><h3 id="s-dl">Downloads</h3><dl id="settings-downloads"></dl></section>
       <section aria-labelledby="s-web"><h3 id="s-web">This page</h3><dl id="settings-web"></dl></section>
       <section aria-labelledby="s-priv"><h3 id="s-priv">History</h3><p class="hint" id="settings-history"></p></section>
     </div>

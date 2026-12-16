@@ -735,8 +735,9 @@ file). Press Ctrl-C in the terminal to stop it.
   - **The list.** Every torrent and file link is a row with a sticker and its word:
     `would add` (the dashed outline of the star that lands when it is added), `held`,
     `exists` (already in qBittorrent, or a file of the same name and size already in the
-    download folder; unticked), `problem` or `invalid`. A file row says which folder it
-    goes to. Sizes fill in a moment after Find:
+    download folder), `problem` or `invalid`. A file row says which folder it goes to.
+    Rows that are already there leave the list for one line under it, **Already there**,
+    which opens to name them; the **Exists** chip shows them as rows. Sizes fill in a moment after Find:
     qbfeed reads each `.torrent` link in memory (never saved) for its size and file list,
     and asks each file link for its size. A link that can't be read says why in red
     ("the server answered 404 Not Found") under a torn `problem` sticker, is unticked,
@@ -798,7 +799,13 @@ file). Press Ctrl-C in the terminal to stop it.
   puts a batch back on the Add tab; **Delete** and **Forget all history** remove them.
   The history lives in `~/.local/state/qbfeed/history.jsonl`, readable only by you.
 - **Settings**: the qBittorrent address, login, version, default save path and free
-  space, a **Test connection** button, the download folder, and where to change things.
+  space, and a **Test connection** button. **Defaults** is a form: the category, tags,
+  save path and stopped state every Find starts with, and the folder for links to files.
+  **Save settings** writes them to the config file (readable only by you), where the
+  command line and the terminal interface read them too; with `--lan` it works from a
+  phone behind the web password. A folder must be a full path to an existing folder.
+  `--download-dir` and `QBFEED_DOWNLOAD_DIR` still win while they are set, and the page
+  says so. The qBittorrent address and login are changed in the config file.
 
 Press `?` for every key and what each sticker means. The page follows your system's
 light or dark setting.
