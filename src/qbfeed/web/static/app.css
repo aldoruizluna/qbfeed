@@ -650,13 +650,14 @@ body.compact .cat { padding-top: 2px; padding-bottom: 2px; }
 body.compact .c-status .detail { margin-top: 0; font-size: 12px; }
 body.compact .found thead th { padding-top: 6px; }
 @media (min-width: 861px) {
-  body.compact .c-name { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-  body.compact .c-name .name { flex: 0 1 auto; min-width: 0; }
-  body.compact .c-name .origin { flex: none; flex-wrap: nowrap; max-width: 60%; overflow: hidden; }
-  body.compact .c-name .origin:has(.source) { flex-wrap: wrap; flex: 1 1 100%; }
-  body.compact .c-status { white-space: nowrap; }
+  /* The cells stay table cells; the line inside the name cell does the laying out. */
+  body.compact .name-line { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  body.compact .name-line .name { flex: 0 1 auto; min-width: 0; }
+  body.compact .name-line .origin { flex: none; flex-wrap: nowrap; max-width: 60%; overflow: hidden; }
+  body.compact .name-line .origin:has(.source) { flex-wrap: wrap; flex: 1 1 100%; }
+  body.compact .c-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.compact .c-status .note, body.compact .c-status .detail, body.compact .row-acts { display: inline; margin: 0 0 0 8px; }
-  body.compact .size-wrap { display: flex; align-items: baseline; gap: 6px; }
+  body.compact .size-of { display: none; } /* the whole size is in the cell's hover text */
 }
 body.compact .ramp { height: 5px; }
 

@@ -906,7 +906,7 @@ function sizeCell(item, label, tab) {
   const bytes = chosenSize(item);
   if (bytes) {
     const partial = item.size && bytes !== item.size;
-    return h("span", { class: "size-wrap" },
+    return h("span", { class: "size-wrap", title: partial ? `${formatSize(bytes)} of ${formatSize(item.size)}` : null },
       h("span", { class: "size" }, h("span", { text: formatSize(bytes) }),
         h("span", { class: "ramp", style: { width: `${rampWidth(bytes)}px` }, "aria-hidden": "true" })),
       partial ? h("span", { class: "size-of", text: `of ${formatSize(item.size)}` }) : null);
@@ -952,7 +952,8 @@ function renderRow(item, index) {
       ? h("button", { type: "button", class: "link", tabindex: tab, "data-k": "source", "aria-expanded": "false",
         text: "Show source", onclick: (e) => toggleSource(item, e.target) })
       : null);
-  const name = h("td", { class: "c-name" }, h("span", { class: "name", title: label }, nameParts(label)), origin);
+  const name = h("td", { class: "c-name" },
+    h("div", { class: "name-line" }, h("span", { class: "name", title: label }, nameParts(label)), origin));
   const size = h("td", { class: "c-size", "data-label": "Size" }, sizeCell(item, label, tab));
   let categoryCell;
   let tagsCell;
@@ -985,7 +986,7 @@ function renderRow(item, index) {
   const actions = rowActions(item, label, tab);
   const status = h("td", { class: "c-status" },
     stamp(shown, { stamped: item.stamped, lands: item.lands && !sending }),
-    detail || actions ? h("span", { class: "note" }, detail ? h("span", { class: `detail${bad ? " bad" : ""}`, text: detail }) : null, actions) : null);
+    detail || actions ? h("span", { class: "note" }, detail ? h("span", { class: `detail${bad ? " bad" : ""}`, text: detail, title: detail }) : null, actions) : null);
   if (!sending) item.lands = false;
   const row = h("tr", {
     class: `row${off ? " off" : ""}${isFocus ? " focus" : ""}${sending ? " sending" : ""}${editable(item) ? "" : " final"}${problem ? " problem" : ""}`,
@@ -1311,7 +1312,7 @@ function updateBudget() {
   if (state.adding) return;
   if (!state.reviewed && chosen.length) {
     add.disabled = false;
-    add.querySelector(".label").textContent = `Review ${chosen.length} ↓`;
+    add.querySelector(".label").textContent = `Review ${plural(chosen.length, "row", "rows")}`;
   } else {
     add.disabled = !chosen.length;
     add.querySelector(".label").textContent = chosen.length ? `Add ${countPhrase(chosen)}` : "Add";
@@ -1706,7 +1707,8 @@ function updateWatchRow(tr, t, index) {
     const where = file
       ? h("span", { text: saving ? "file qbfeed is saving" : "file in your download folder" })
       : t.category ? h("span", { class: "cat-text", style: { "--tint": tint(t.category) }, text: t.category }) : null;
-    put(c.name, h("span", { class: "name", title: name }, nameParts(name)), where ? h("span", { class: "origin" }, where) : null);
+    put(c.name, h("div", { class: "name-line" },
+      h("span", { class: "name", title: name }, nameParts(name)), where ? h("span", { class: "origin" }, where) : null));
   }
   if (progress === null) {
     if (sig.prog !== "none") { sig.prog = "none"; c.prog.replaceChildren(h("span", { class: "unknown" })); }
