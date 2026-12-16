@@ -348,6 +348,36 @@ class QBittorrentClient:
         if status != 200:
             raise QBittorrentError(f"qBittorrent answered HTTP {status} to {endpoint}")
 
+    def create_category(self, name: str, save_path: str = "") -> None:
+        """Create a category (qBittorrent answers 409 when it already exists)."""
+        status, _ = self._post_form(
+            "torrents/createCategory", {"category": name, "savePath": save_path}
+        )
+        if status not in (200, 409):
+            raise QBittorrentError(f'qBittorrent could not create the category "{name}"')
+
+    def set_category(self, hashes: list[str], category: str) -> None:
+        """Move torrents to a category ("" takes them out of any)."""
+        self._each("torrents/setCategory", hashes, {"category": category})
+
+    def add_tags(self, hashes: list[str], tags: list[str]) -> None:
+        if tags:
+            self._each("torrents/addTags", hashes, {"tags": ",".join(tags)})
+
+    def remove_tags(self, hashes: list[str], tags: list[str]) -> None:
+        if tags:
+            self._each("torrents/removeTags", hashes, {"tags": ",".join(tags)})
+
+    def set_location(self, hashes: list[str], location: str) -> None:
+        """Save torrents to ``location``; automatic management is turned off so it sticks."""
+        self._each("torrents/setAutoManagement", hashes, {"enable": "false"})
+        self._each("torrents/setLocation", hashes, {"location": location})
+
+    def rename(self, info_hash: str, name: str) -> None:
+        status, _ = self._post_form("torrents/rename", {"hash": info_hash, "name": name})
+        if status != 200:
+            raise QBittorrentError(f"qBittorrent refused the new name (HTTP {status})")
+
     def start(self, hashes: list[str]) -> None:
         self._each("torrents/start" if self.modern() else "torrents/resume", hashes)
 

@@ -35,14 +35,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, config, history
 from ..client import AddResult, AuthFailed, QBittorrentError
-from ..downloads import DownloadManager, Job, short_home
+from ..downloads import DownloadManager, Job, name_from_url, safe_name, short_home
 from ..engine import (
     InputError,
     Session,
     Source,
     check_existing,
     find,
-    probe,
+    probe_with_reason,
     source_from_bytes,
     split,
 )
@@ -58,7 +58,9 @@ FILE_LIST_CAP = 2000  # files listed per torrent in the page; the rest are count
 PROBE_WORKERS = 6
 PROBE_LIMIT = 300  # links read per batch to learn sizes; more are left to qBittorrent
 HOLD_WAIT = 120.0  # seconds to wait for a magnet's file list
-HELD = "in qBittorrent, stopped until you choose its files"
+HELD_WAITING = "stopped in qBittorrent, getting its file list"
+HELD_READY = "stopped in qBittorrent until you add it"
+RELEASED = "released: its file list was fetched, but it was never added"
 STATIC_TYPES = {
     "app.css": "text/css; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
@@ -117,6 +119,8 @@ class Batch:
     probing: bool = False  # links are still being read for sizes and file lists
     held: dict[str, str] = field(default_factory=dict)  # row id -> hash of a magnet waiting
     fetching: set[str] = field(default_factory=set)  # held rows still waiting for files
+    problems: dict[str, str] = field(default_factory=dict)  # row id -> why its link can't be read
+    details: dict[str, str] = field(default_factory=dict)  # row id -> note shown before adding
 
 
 class State:
@@ -130,6 +134,9 @@ class State:
         self.failures: dict[str, tuple[int, float]] = {}
         self.batches: dict[str, Batch] = {}
         self.added: dict[str, float] = load_watched()  # info hash -> when it was added here
+        self.sources: dict[str, Item] = {}  # info hash -> what was added, so Remove can be undone
+        self.skips: dict[str, set[str]] = {}  # info hash -> the files left out when it was added
+        self.stopped_at_removal: dict[str, bool] = {}  # info hash -> it was stopped when removed
         self.link_adds: list[float] = []  # when link-based torrents were sent (hash unknown)
         self.lock = threading.RLock()  # one conversation with qBittorrent at a time
         self.record_lock = threading.Lock()  # a batch reaches the history once
@@ -171,18 +178,36 @@ class State:
         self.added.pop(info_hash, None)
         save_watched(self.added)
 
+    def probe_one(self, batch: Batch, item_id: str) -> None:
+        """Read one link for its size and files; keep the reason when it can't be read."""
+        found, reason = probe_with_reason(batch.items[item_id])
+        batch.items[item_id] = found
+        if reason:
+            batch.problems[item_id] = reason
+        else:
+            batch.problems.pop(item_id, None)
+        if found.kind == "download" and found.size and self.already_saved(found):
+            batch.statuses[item_id] = "exists"
+            batch.details[item_id] = "already in the download folder"
+
+    def already_saved(self, item: Item) -> bool:
+        """A file of the same name and size is already in the download folder."""
+        folder = self.settings.download_dir
+        names = {name_from_url(item.source), safe_name(item.name or "")} - {"", "download"}
+        for name in names:
+            target = folder / name
+            try:
+                if target.is_file() and target.stat().st_size == item.size:
+                    return True
+            except OSError:
+                continue
+        return False
+
     def probe_batch(self, batch: Batch, ids: list[str]) -> None:
         """Read .torrent links in memory and ask file servers for sizes, in the background."""
-
-        def one(item_id: str) -> None:
-            item = batch.items[item_id]
-            found = probe(item)
-            if found is not item:
-                batch.items[item_id] = found
-
         try:
             with ThreadPoolExecutor(PROBE_WORKERS) as pool:
-                list(pool.map(one, ids))
+                list(pool.map(lambda item_id: self.probe_one(batch, item_id), ids))
             hashes = [batch.items[i] for i in ids if batch.items[i].info_hash]
             if hashes:
                 with self.lock:
@@ -200,6 +225,53 @@ class State:
                             batch.items[item_id] = replace(item, size=sizes[item.info_hash])
         finally:
             batch.probing = False
+
+    def hold(self, batch: Batch, item_id: str, edits: dict[str, Any]) -> dict[str, Any]:
+        """Put a magnet into qBittorrent, stopped as soon as its file list arrives."""
+        item = apply_edits(batch.items[item_id], edits)
+        batch.items[item_id] = item
+        if item_id not in batch.held:
+            with self.lock:
+                try:
+                    if not batch.connected:
+                        self.session.connect()
+                        batch.connected = True
+                    outcome = self.session.hold_for_files(item)
+                except QBittorrentError as exc:
+                    self.session = Session(self.settings)
+                    raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc
+            if outcome.status == "exists":
+                batch.statuses[item_id] = "exists"
+                batch.details[item_id] = outcome.detail
+                return batch_row(batch, item_id)
+            if outcome.status == "failed":
+                batch.problems[item_id] = outcome.detail
+                return batch_row(batch, item_id)
+            batch.held[item_id] = item.info_hash or ""
+            batch.fetching.add(item_id)  # on Watching only once it is added
+            threading.Thread(
+                target=self.wait_for_files,
+                args=(batch, item_id, item.info_hash),
+                daemon=True,
+            ).start()
+        return batch_row(batch, item_id)
+
+    def release(self, batch: Batch, ids: list[str] | None = None) -> list[str]:
+        """Take held magnets that were never added back out of qBittorrent."""
+        released = []
+        for item_id in list(batch.held):
+            if ids is not None and item_id not in ids:
+                continue
+            info_hash = batch.held.pop(item_id)
+            batch.fetching.discard(item_id)
+            with self.lock:
+                try:
+                    self.session.remove([info_hash])
+                except QBittorrentError:
+                    self.session = Session(self.settings)
+            self.unwatch(info_hash)
+            released.append(item_id)
+        return released
 
     def sizes_in_qbittorrent(self, items: list[Item]) -> dict[str, int]:
         """The size qBittorrent reports for torrents it already has (call holding the lock)."""
@@ -312,6 +384,21 @@ def item_json(item_id: str, item: Item, status: str, detail: str = "") -> dict[s
         "files": [{"path": path, "size": size} for path, size in item.files[:FILE_LIST_CAP]],
         "file_count": len(item.files),
     }
+
+
+def batch_row(batch: Batch, item_id: str) -> dict[str, Any]:
+    """One row of a batch as the page sees it before it is added."""
+    item = batch.items[item_id]
+    if item_id in batch.held:
+        fetching = item_id in batch.fetching
+        row = item_json(item_id, item, "held", HELD_WAITING if fetching else HELD_READY)
+        row["held"], row["fetching"] = True, fetching
+    else:
+        status = batch.statuses.get(item_id, "would_add")
+        row = item_json(item_id, item, status, batch.details.get(item_id, ""))
+    if item_id in batch.problems:
+        row["problem"] = batch.problems[item_id]
+    return row
 
 
 def watched_path() -> Path:
@@ -532,11 +619,11 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                 raise HTTPError(
                     410, "this list is no longer on the server; find the torrents again"
                 )
-            item = batch.items.get(str(data.get("id") or ""))
-            if item is None:
+            original = batch.items.get(str(data.get("id") or ""))
+            if original is None:
                 raise HTTPError(404, "that torrent is not in this list")
             edits = data.get("edits") or {}
-            item = apply_edits(item, edits)
+            item = apply_edits(original, edits)
             item_id = str(data["id"])
             batch.items[item_id] = item
             skip = skipped_files(item, edits)
@@ -557,6 +644,8 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                         batch.connected = True
                     held = batch.held.get(item_id)
                     if held:
+                        # It went in with the options of the moment it was held; send what changed.
+                        state.session.adjust(held, original, item)
                         if skip:
                             state.session.apply_choice(held, skip, start=not item.meta.paused)
                         elif not item.meta.paused:
@@ -575,6 +664,8 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
             if outcome.status in ("added", "queued", "exists"):
                 if item.info_hash:
                     state.watch(item.info_hash, stamped)
+                    state.sources[item.info_hash] = item
+                    state.skips[item.info_hash] = skip
                 else:
                     state.link_adds.append(stamped)
             result = item_json(str(data["id"]), item, outcome.status, outcome.detail)
@@ -588,55 +679,105 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
             batch = state.batches.get((query.get("batch") or [""])[0])
             if batch is None:
                 raise HTTPError(410, "this list is no longer on the server")
-            rows = []
-            for item_id in batch.order:
-                item = batch.items[item_id]
-                if item_id in batch.held:
-                    row = item_json(item_id, item, "queued", HELD)
-                    row["held"], row["fetching"] = True, item_id in batch.fetching
-                else:
-                    row = item_json(item_id, item, batch.statuses.get(item_id, "would_add"))
-                rows.append(row)
+            rows = [batch_row(batch, item_id) for item_id in batch.order]
             self.send_json(200, {"probing": batch.probing, "items": rows})
+
+        def batch_and_id(self, data: dict[str, Any]) -> tuple[Batch, str]:
+            batch = state.batches.get(str(data.get("batch") or ""))
+            item_id = str(data.get("id") or "")
+            if batch is None or item_id not in batch.items:
+                raise HTTPError(410, "this list is no longer on the server; find again")
+            return batch, item_id
 
         def api_files_fetch(self) -> None:
             """Put a magnet in qBittorrent, stopped as soon as its file list arrives."""
             data = self.read_json()
-            batch = state.batches.get(str(data.get("batch") or ""))
-            item_id = str(data.get("id") or "")
-            item = batch.items.get(item_id) if batch else None
-            if batch is None or item is None:
-                raise HTTPError(410, "this list is no longer on the server; find again")
+            batch, item_id = self.batch_and_id(data)
+            item = batch.items[item_id]
             if item.kind != "magnet" or not item.info_hash:
                 raise HTTPError(400, "only a magnet with a BitTorrent v1 hash waits for its files")
-            item = apply_edits(item, data.get("edits") or {})
-            batch.items[item_id] = item
-            if item_id not in batch.held:
+            self.send_json(200, state.hold(batch, item_id, data.get("edits") or {}))
+
+        def api_files_fetch_all(self) -> None:
+            """Get sizes and file lists for every magnet in the list that has none yet."""
+            data = self.read_json()
+            batch = state.batches.get(str(data.get("batch") or ""))
+            if batch is None:
+                raise HTTPError(410, "this list is no longer on the server; find again")
+            edits = data.get("edits") if isinstance(data.get("edits"), dict) else {}
+            wanted = data.get("ids") if isinstance(data.get("ids"), list) else batch.order
+            rows = []
+            for item_id in [str(i) for i in wanted if str(i) in batch.items]:
+                item = batch.items[item_id]
+                if item.kind != "magnet" or not item.info_hash or item.size:
+                    continue
+                if batch.statuses.get(item_id, "would_add") != "would_add":
+                    continue
+                rows.append(state.hold(batch, item_id, edits.get(item_id) or {}))
+            self.send_json(200, {"items": rows})
+
+        def api_release(self) -> None:
+            """Take held magnets the user doesn't want back out of qBittorrent."""
+            data = self.read_json()
+            batch = state.batches.get(str(data.get("batch") or ""))
+            if batch is None:
+                return self.send_json(200, {"released": []})
+            ids = data.get("ids") if isinstance(data.get("ids"), list) else None
+            released = state.release(batch, [str(i) for i in ids] if ids is not None else None)
+            self.send_json(200, {"released": released})
+
+        def api_probe(self) -> None:
+            """Try reading one link again."""
+            data = self.read_json()
+            batch, item_id = self.batch_and_id(data)
+            state.probe_one(batch, item_id)
+            item = batch.items[item_id]
+            if item.info_hash and item_id not in batch.problems:
                 with state.lock:
-                    try:
-                        if not batch.connected:
-                            state.session.connect()
-                            batch.connected = True
-                        outcome = state.session.hold_for_files(item)
-                    except QBittorrentError as exc:
-                        state.session = Session(state.settings)
-                        raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc
-                if outcome.status == "exists":
+                    existing, _ = check_existing(state.session, [item])
+                if item.info_hash in existing:
                     batch.statuses[item_id] = "exists"
-                    return self.send_json(200, item_json(item_id, item, "exists", outcome.detail))
-                if outcome.status == "failed":
-                    return self.send_json(200, item_json(item_id, item, "failed", outcome.detail))
-                batch.held[item_id] = item.info_hash
-                batch.fetching.add(item_id)
-                state.watch(item.info_hash, time.time())
-                threading.Thread(
-                    target=state.wait_for_files,
-                    args=(batch, item_id, item.info_hash),
-                    daemon=True,
-                ).start()
-            row = item_json(item_id, item, "queued", HELD)
-            row["held"], row["fetching"] = True, item_id in batch.fetching
-            self.send_json(200, row)
+            self.send_json(200, batch_row(batch, item_id))
+
+        def api_space(self) -> None:
+            """Free space for a save path, when qBittorrent runs on this computer."""
+            path = (parse_qs(urlsplit(self.path).query).get("path") or [""])[0]
+            host = (urlsplit(state.settings.url).hostname or "").lower()
+            if host not in ("127.0.0.1", "localhost", "::1"):
+                return self.send_json(
+                    200, {"free": None, "why": "qBittorrent is on another computer"}
+                )
+            folder = Path(path).expanduser()
+            while not folder.exists() and folder != folder.parent:
+                folder = folder.parent
+            try:
+                free = shutil.disk_usage(folder).free
+            except OSError:
+                return self.send_json(200, {"free": None, "why": "that folder can't be read"})
+            self.send_json(200, {"free": free})
+
+        def api_torrents_readd(self) -> None:
+            """Undo a Remove: add the same torrent again, as it was sent."""
+            data = self.read_json()
+            info_hash = str(data.get("hash") or "").lower()
+            item = state.sources.get(info_hash)
+            if item is None:
+                raise HTTPError(404, "that torrent can no longer be added again from here")
+            if state.stopped_at_removal.pop(info_hash, False):  # it comes back as it was
+                item = replace(item, meta=replace(item.meta, paused=True))
+            skip = state.skips.get(info_hash, set())
+            with state.lock:
+                try:
+                    if skip:
+                        outcome = state.session.add_choosing(item, skip)
+                    else:
+                        outcome = state.session.add(item)
+                except QBittorrentError as exc:
+                    state.session = Session(state.settings)
+                    raise HTTPError(502, str(exc), qbittorrent=error_info(exc)) from exc
+            if outcome.status in ("added", "queued", "exists"):
+                state.watch(info_hash, time.time())
+            self.send_json(200, {"status": outcome.status, "detail": outcome.detail})
 
         def torrents_action(self, action: str) -> None:
             data = self.read_json()
@@ -646,6 +787,13 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                 raise HTTPError(404, "none of these torrents was added from this page")
             with state.lock:
                 try:
+                    if action == "remove":  # remember which were stopped, for Undo
+                        for row in state.session.torrents(hashes):
+                            word = str(row.get("state") or "")
+                            info_hash = str(row.get("hash") or "").lower()
+                            state.stopped_at_removal[info_hash] = word.startswith(
+                                ("paused", "stopped")
+                            )
                     getattr(state.session, action)(hashes)
                 except QBittorrentError as exc:
                     state.session = Session(state.settings)
@@ -669,6 +817,15 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
             batch = state.batches.get(str(data.get("batch") or ""))
             if batch is None:
                 raise HTTPError(410, "this list is no longer on the server")
+            for item_id in state.release(batch):
+                batch.results[item_id] = item_json(
+                    item_id, batch.items[item_id], "not_sent", RELEASED
+                )
+            for item_id in batch.order:  # what was given, not only what was sent
+                if item_id not in batch.results and batch.statuses.get(item_id) == "exists":
+                    batch.results[item_id] = item_json(
+                        item_id, batch.items[item_id], "exists", batch.details.get(item_id, "")
+                    )
             with state.record_lock:
                 batch.stopped = {str(i) for i in data.get("not_sent") or []}
                 batch.finished = True
@@ -761,6 +918,11 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
         ("POST", "/api/download/stop"): Handler.api_download_stop,
         ("GET", "/api/batch"): Handler.api_batch,
         ("POST", "/api/files/fetch"): Handler.api_files_fetch,
+        ("POST", "/api/files/fetch-all"): Handler.api_files_fetch_all,
+        ("POST", "/api/release"): Handler.api_release,
+        ("POST", "/api/probe"): Handler.api_probe,
+        ("GET", "/api/space"): Handler.api_space,
+        ("POST", "/api/torrents/readd"): Handler.api_torrents_readd,
         ("POST", "/api/torrents/start"): Handler.api_torrents_start,
         ("POST", "/api/torrents/stop"): Handler.api_torrents_stop,
         ("POST", "/api/torrents/remove"): Handler.api_torrents_remove,
@@ -786,8 +948,6 @@ def record_batch(batch: Batch) -> int:
             record["results"].append(
                 history.result_record(item, result["status"], result["detail"])
             )
-        elif item_id in batch.held:
-            record["results"].append(history.result_record(item, "queued", HELD))
         elif item_id in batch.stopped:
             record["results"].append(history.result_record(item, "not_sent"))
     if record["results"]:

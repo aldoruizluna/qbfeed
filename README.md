@@ -26,9 +26,10 @@ Lines appear as each torrent is sent. Ctrl-C stops the run and still lists what 
 wasn't sent. Add `-i` to see the list and answer `y` before anything is added.
 
 Prefer a window? `qbfeed web` opens the same thing in your browser: drop a file anywhere
-on the page or paste, see sizes and file lists before adding, tick in bulk, untick files
-inside a torrent (magnets too), add, then start, stop or remove what you added and look
-back at the history. `qbfeed tui` does the same in the terminal.
+on the page or paste, see sizes and file lists before adding (for every magnet at once
+too), tick in bulk, untick files inside a torrent, add, then start, stop or remove what
+you added (with Undo) and look back at the history. `qbfeed tui` does the same in the
+terminal.
 
 It needs only the Python 3.11+ standard library. **Step-by-step guide: [docs/GUIDE.md](docs/GUIDE.md).**
 The product requirements are in [docs/PRD.md](docs/PRD.md).

@@ -240,6 +240,7 @@ class Session:
             password_from=settings.password_from,
         )
         self._logged_in = False
+        self._categories: set[str] | None = None
 
     @property
     def url(self) -> str:
@@ -264,9 +265,21 @@ class Session:
         self.login()
         return self.client.existing_hashes([i.info_hash for i in items if i.info_hash])
 
+    def ensure_category(self, name: str | None) -> None:
+        """A category typed on the page that qBittorrent doesn't have yet is created first."""
+        if not name:
+            return
+        self.login()
+        if self._categories is None:
+            self._categories = set(self.client.categories())
+        if name not in self._categories:
+            self.client.create_category(name)
+            self._categories.add(name)
+
     def add(self, item: Item) -> AddResult:
         """Add one torrent. A refusal of a torrent qBittorrent already has reads as exists."""
         self.login()
+        self.ensure_category(item.meta.category)
         return self._settle(item, self.client.add(item))
 
     def _settle(self, item: Item, result: AddResult) -> AddResult:
@@ -276,6 +289,10 @@ class Session:
             try:
                 if self.client.existing_hashes([item.info_hash]):
                     return AddResult("exists", "qBittorrent already had it")
+                result.detail = {  # it is not in qBittorrent, so the refusal is about the torrent
+                    "url": "qBittorrent refused the torrent this link holds",
+                    "file": "qBittorrent refused the file: not a valid torrent",
+                }.get(item.kind, "qBittorrent refused it: not a valid magnet")
             except QBittorrentError:
                 pass
         if result.status == "failed" and item.kind == "url":
@@ -324,6 +341,7 @@ class Session:
         if not skip or not item.info_hash:
             return self.add(item)
         self.login()
+        self.ensure_category(item.meta.category)
         result = self._settle(item, self.client.add(item, stopped=True))
         if result.status != "added":
             return result
@@ -342,9 +360,26 @@ class Session:
                 "choosing a magnet's files before it starts needs qBittorrent 5 or later",
                 short="needs qBittorrent 5",
             )
+        self.ensure_category(item.meta.category)
         return self._settle(
             item, self.client.add(item, stopped=False, stop_condition="MetadataReceived")
         )
+
+    def adjust(self, info_hash: str, was: Item, now: Item) -> None:
+        """Bring a torrent already in qBittorrent (held for its file list) to the options
+        chosen since it went in: category, tags, save path and name."""
+        self.login()
+        before, after = was.meta, now.meta
+        hashes = [info_hash]
+        if (after.category or "") != (before.category or ""):
+            self.ensure_category(after.category)
+            self.client.set_category(hashes, after.category or "")
+        self.client.remove_tags(hashes, [t for t in before.tags if t not in after.tags])
+        self.client.add_tags(hashes, [t for t in after.tags if t not in before.tags])
+        if (after.save_path or "") != (before.save_path or ""):
+            self.client.set_location(hashes, after.save_path or self.client.default_save_path())
+        if now.rename and now.rename != was.rename:
+            self.client.rename(info_hash, now.rename)
 
     def torrent_files(self, info_hash: str) -> list[tuple[str, int]]:
         """(path, size) per file in qBittorrent's order; [] until it has the file list."""
@@ -408,18 +443,23 @@ class Session:
 
 
 def probe(item: Item, timeout: float = 8.0) -> Item:
-    """Learn what a link holds without saving anything.
+    """Learn what a link holds without saving anything (see probe_with_reason)."""
+    return probe_with_reason(item, timeout)[0]
+
+
+def probe_with_reason(item: Item, timeout: float = 8.0) -> tuple[Item, str | None]:
+    """Learn what a link holds without saving anything, and why not when it can't.
 
     A .torrent link is read in memory: its hash, name, size and files, and the bytes are
     kept so qBittorrent is sent the same torrent. A link to a file is asked for its size.
-    Anything that cannot be read leaves the item as it was: qBittorrent then fetches the
-    .torrent link itself, as before.
+    Anything that cannot be read leaves the item as it was (qBittorrent then fetches the
+    .torrent link itself, as before) and returns the reason in plain words.
     """
     if item.kind == "url" and item.data is None:
         return _read_torrent_link(item, timeout)
     if item.kind == "download" and item.size is None:
         return _ask_size(item, timeout)
-    return item
+    return item, None
 
 
 def _open(url: str, timeout: float, method: str = "GET", headers: dict | None = None):
@@ -431,23 +471,33 @@ def _open(url: str, timeout: float, method: str = "GET", headers: dict | None = 
     return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 - http(s) links only
 
 
-def _read_torrent_link(item: Item, timeout: float) -> Item:
+def _why(exc: BaseException) -> str:
+    """A failed request in plain words."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"the server answered {exc.code} {exc.reason}"
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, TimeoutError) or "timed out" in str(reason):
+        return "the server did not answer in time"
+    return f"could not connect ({reason})"
+
+
+def _read_torrent_link(item: Item, timeout: float) -> tuple[Item, str | None]:
     if urlsplit(item.source).scheme.lower() not in ("http", "https"):
-        return item
+        return item, "only http:// and https:// links can be read"
     try:
         with _open(item.source, timeout) as response:
             if "text/html" in (response.headers.get("Content-Type") or "").lower():
-                return item
+                return item, "the link gave a web page, not a .torrent file"
             data = response.read(TORRENT_LINK_LIMIT + 1)
-    except (urllib.error.URLError, OSError, ValueError):
-        return item
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return item, _why(exc)
     if len(data) > TORRENT_LINK_LIMIT:
-        return item
+        return item, "the file is larger than 16 MiB, too large for a .torrent"
     try:
         info = torrent_info(data)
     except ValueError:
-        return item
-    return replace(
+        return item, "what the link gave is not a .torrent file"
+    found = replace(
         item,
         data=data,
         info_hash=info.info_hash or item.info_hash,
@@ -455,13 +505,14 @@ def _read_torrent_link(item: Item, timeout: float) -> Item:
         size=info.size or item.size,
         files=info.files,
     )
+    return found, None
 
 
-def _ask_size(item: Item, timeout: float) -> Item:
+def _ask_size(item: Item, timeout: float) -> tuple[Item, str | None]:
     from .downloads import name_from_headers
 
     if urlsplit(item.source).scheme.lower() not in ("http", "https"):
-        return item
+        return item, "only http:// and https:// links can be downloaded"
     size = None
     headers = None
     try:
@@ -471,18 +522,21 @@ def _ask_size(item: Item, timeout: float) -> Item:
             size = int(length) if length and length.isdigit() else None
     except urllib.error.HTTPError as exc:
         if exc.code not in (405, 501):
-            return item
+            return item, _why(exc)
         try:  # no HEAD here: ask for the first byte and read the full size from the range
             with _open(item.source, timeout, headers={"Range": "bytes=0-0"}) as response:
                 headers = response.headers
                 _, _, total = (headers.get("Content-Range") or "").rpartition("/")
                 size = int(total) if total.isdigit() else None
-        except (urllib.error.URLError, OSError, ValueError):
-            return item
-    except (urllib.error.URLError, OSError, ValueError):
-        return item
+        except (urllib.error.URLError, OSError, ValueError) as inner:
+            return item, _why(inner)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return item, _why(exc)
     name = name_from_headers(headers) if headers is not None else None
-    return replace(item, size=size or item.size, name=item.name or name)
+    if headers is not None and "text/html" in (headers.get("Content-Type") or "").lower():
+        if not (name or "").lower().endswith((".html", ".htm")):
+            return replace(item, size=size or item.size), "the link gives a web page, not a file"
+    return replace(item, size=size or item.size, name=item.name or name), None
 
 
 def check_existing(session: Session, items: list[Item]) -> tuple[set[str], QBittorrentError | None]:
@@ -514,6 +568,7 @@ __all__ = [
     "check_existing",
     "find",
     "probe",
+    "probe_with_reason",
     "source_from_bytes",
 ]
 

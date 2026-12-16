@@ -726,46 +726,77 @@ This starts a small server on this computer and opens it in your browser at
 the CLI (`--url`, `--username`, `--config`, the environment variables and the config
 file). Press Ctrl-C in the terminal to stop it.
 
-- **Add**: paste anything and press **Find** (⌘↵ or Ctrl+↵), press **Try an example**,
-  or **drop a file anywhere on the page** (text, JSON, CSV, RTF, Markdown, HTML or
-  `.torrent`), which is read and searched straight away. **Choose files** does the same
-  from a picker, which is how it works on a phone. Nothing is added until you press
-  **Add**.
-  - **The list.** Every torrent and file link is a row with a sticker:
-    `would add`, `exists` (already in qBittorrent or in the download folder, unticked)
-    or `invalid`. Sizes fill in a moment after Find: qbfeed reads each `.torrent`
-    link in memory (never saved) for its size and file list, and asks each file link
-    for its size. A magnet's size is known once it is added.
+- **Add**: paste anything and press **Find** (⌘↵ or Ctrl+↵), press **Paste** (it reads
+  the clipboard where the browser allows it), press **Try an example**, or **drop a file
+  anywhere on the page** (text, JSON, CSV, RTF, Markdown, HTML or `.torrent`), which is
+  read and searched straight away. **Choose files** does the same from a picker, which is
+  how it works on a phone. Nothing downloads until you press **Add**. After Find the paste
+  card folds away so the list has the whole width; **Edit paste** brings it back.
+  - **The list.** Every torrent and file link is a row with a sticker and its word:
+    `would add` (the dashed outline of the star that lands when it is added), `held`,
+    `exists` (already in qBittorrent, or a file of the same name and size already in the
+    download folder; unticked), `problem` or `invalid`. A file row says which folder it
+    goes to. Sizes fill in a moment after Find:
+    qbfeed reads each `.torrent` link in memory (never saved) for its size and file list,
+    and asks each file link for its size. A link that can't be read says why in red
+    ("the server answered 404 Not Found") under a torn `problem` sticker, is unticked,
+    sits under the **Problems** chip, and has **Try again**, which says when it last
+    asked. If you tick it anyway, the Add bar says so. Long names keep their end in view and give way in the middle.
+  - **Magnet sizes.** A magnet's size and files come from peers. **Get size** on its row,
+    or **Get sizes for N magnets** above the list, puts each magnet into qBittorrent
+    stopped until its file list arrives (qBittorrent 5 or later); its sticker turns to
+    `held`. A held magnet starts when you add it, with the category, tags, save path and
+    name you set, even ones changed after it was held. The ones you don't add are taken back
+    out of qBittorrent when you add, find again, load another batch or close the page, or
+    at once with **Take back out**. They appear on Watching only once added.
   - **Picking rows.** Tick rows one by one, Shift-click (or Shift+Space) for a range,
     use the box in the header for all or none, or press `a` for every new row and `x`
-    to clear. With two or more ticked, set one category or tags for all of them from
-    the bar above the list. Filter the list with the sticker chips (with counts) or by
+    to clear. The bar above the list sets the category, tags or save path of every
+    ticked torrent at once; it stays in place, so ticking never moves the rows. Every
+    category menu ends with **New category…**; qBittorrent creates it when the first
+    torrent in it is added. Save path boxes suggest the paths you used lately and
+    qBittorrent's own folders. Filter the list with the sticker chips (with counts) or by
     name (`/`), and sort by name or size from the column headers.
   - **Details** (`e`): the save path (the category's own path shows as the hint), the
-    name qBittorrent shows, whether it starts or stays stopped, and **Files**, where
-    you untick the files you don't want. For a magnet, **Choose its files…** puts it
-    into qBittorrent stopped until its file list arrives from peers (qBittorrent 5 or
-    later); it starts with only your files when you press Add.
-  - **Adding.** The Add bar always shows what is ticked, its size against
-    qBittorrent's free space (and the download folder's for files), and **Add**
-    (⇧⌘↵ or Ctrl+Shift+↵). As qBittorrent answers, each row's sticker lands (`added ·
-    14:02`, `queued`, `failed` with the reason); files are stamped `saved` when they
-    finish. **Stop** (or Esc) is a separate button: it leaves the rest `not sent` and
-    stops running downloads, which resume when added again. Rows already added are
-    frozen. If web links were ignored, the list says which, and **Download the web
-    links as files** finds again with `--any-file`'s rule.
-  - **On a phone**, Find folds the paste panel into a one-line slip and jumps to the
-    list; the Add button says **Review** until the rows have been on screen.
-  - The category, tags and save path you used last are remembered in this browser.
+    name qBittorrent shows, whether it starts or stays stopped, and **Files**, where you
+    untick the files you don't want: the row then says `2 of 3 files` and its size counts
+    only those. For a magnet, **Get its file list** holds it as above.
+  - **Adding.** The Add bar always shows what is ticked and its size against the free
+    space where it goes: qBittorrent's default folder, each other save path when
+    qBittorrent runs on this computer, and the download folder for files. **Add stopped**
+    shows when torrents are ticked. **Add** (⇧⌘↵ or Ctrl+Shift+↵) sends the rows one by
+    one; each sticker shows the foil edge while it is placed, then lands (`added · 14:02`,
+    `queued`, `failed` with the reason), one row at a time; files are marked `saved`
+    when they finish.
+    **Stop** (or Esc) is a separate button: it leaves the rest `not sent` and stops
+    running downloads, which resume when added again. If a row can't be sent, adding
+    stops there and the reason stays on that row and in the Add bar; only a lost
+    connection to qBittorrent uses the banner at the top. Rows already added are frozen.
+    If web links were ignored, the list says which, and **Download the web links as
+    files** finds again with `--any-file`'s rule.
+  - **Esc** closes Details first, then clears the filter; while adding, pressing it twice
+    stops.
+  - **Compact rows** in the top bar fits more rows on the screen; the choice, and the
+    category, tags and save paths you used last, are remembered in this browser.
+  - **On a phone** the list comes first after Find; the Add button says **Review** until
+    the rows have been on screen. One line above the list holds **Tick all**, a **Show**
+    menu (the chips, with counts) and the sort; the bar's category, tags and save path
+    open from one link.
 - **Watching**: what you added from this page, with progress, state, download and upload
-  speed, time left and size, refreshed every 2 seconds; sort and filter it. **Stop** and
-  **Start** a torrent, or **Remove** it from qBittorrent (after a confirmation; what it
-  downloaded stays on disk). Files qbfeed is saving are listed too, with **Stop**. The
-  list survives restarting `qbfeed web`.
+  speed, time left, size and when it was added, refreshed every 2 seconds in place (the
+  keyboard stays where it was). Each state has its own sticker: downloading, waiting,
+  stopped, seeding, complete, problem. Filter by state with the chips (with counts), sort
+  from the column headers or the menu, or filter by name. **Start**, **Stop** or **Remove** one torrent from its row, or tick
+  several (Space, `a`, `x`, `j`/`k` to move) and use the bar above the list. **Remove**
+  takes it out of qBittorrent at once (what it downloaded stays on disk) and offers
+  **Undo** for a while, which adds the same torrent back as it was: stopped if it was
+  stopped, with only the files you chose. Files qbfeed is saving are
+  listed too, with **Stop**. The list survives restarting `qbfeed web`.
 - **History**: past batches from this page and from `qbfeed tui`, newest first, with
-  their first names, total size and stickers. **Load again** puts a batch back on the
-  Add tab; **Delete** and **Forget all history** remove them. The history lives in
-  `~/.local/state/qbfeed/history.jsonl`, readable only by you.
+  their first names, total size and stickers (always in the same order). A batch keeps
+  what you gave it, the rows qBittorrent already had included. **Load again**
+  puts a batch back on the Add tab; **Delete** and **Forget all history** remove them.
+  The history lives in `~/.local/state/qbfeed/history.jsonl`, readable only by you.
 - **Settings**: the qBittorrent address, login, version, default save path and free
   space, a **Test connection** button, the download folder, and where to change things.
 

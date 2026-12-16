@@ -4,14 +4,15 @@ import hashlib
 import os
 import time
 import unittest
+from pathlib import Path
 
-from qbfeed import config
+from qbfeed import config, history
 from qbfeed.bencode import torrent_info
 from qbfeed.engine import Session, probe
 from qbfeed.models import Item, Meta
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, bencode, magnet
+from .helpers import HASH_A, HASH_C, bencode, magnet
 from .test_downloads import FileServer
 from .test_web import WebTestCase
 
@@ -182,8 +183,8 @@ class ChooseWebTest(WebTestCase):
         status, held, _ = self.call(
             "POST", "/api/files/fetch", {"batch": batch["batch"], "id": row["id"]}
         )
-        self.assertEqual((status, held["status"], held["held"]), (200, "queued", True))
-        self.assertIn(HASH_A, self.call("GET", "/api/watch")[1]["torrents"][0]["hash"])
+        self.assertEqual((status, held["status"], held["held"]), (200, "held", True))
+        self.assertEqual(self.call("GET", "/api/watch")[1]["torrents"], [])  # not added yet
         rows = self.poll(batch["batch"])
         files = rows["Big Buck Bunny"]["files"]
         self.assertEqual(len(files), 3)
@@ -194,6 +195,45 @@ class ChooseWebTest(WebTestCase):
         self.assertEqual((result["status"], result["detail"]), ("added", "2 of 3 files"))
         self.assertEqual([f["priority"] for f in self.fake.state.files[HASH_A]], [1, 1, 0])
         self.assertEqual(len(self.fake.state.adds), 1)  # held, then started: never added twice
+        self.assertEqual(self.call("GET", "/api/watch")[1]["torrents"][0]["hash"], HASH_A)
+
+    def hold_and_wait(self, text):
+        batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]
+        row = batch["items"][0]
+        self.call("POST", "/api/files/fetch", {"batch": batch["batch"], "id": row["id"]})
+        rows = self.poll(batch["batch"])
+        return batch["batch"], row["id"], next(iter(rows.values()))["files"]
+
+    def test_options_changed_after_holding_reach_qbittorrent(self):
+        self.fake.state.categories["films"] = ""
+        batch_id, row_id, _ = self.hold_and_wait(magnet(HASH_A, "Big+Buck+Bunny") + "\n")
+        edits = {
+            "category": "films",
+            "tags": ["late"],
+            "save_path": "/data/late",
+            "rename": "Late Name",
+        }
+        result = self.call("POST", "/api/add", {"batch": batch_id, "id": row_id, "edits": edits})[1]
+        self.assertEqual(result["status"], "added")
+        torrent = self.fake.state.torrents[HASH_A]
+        self.assertEqual(
+            (torrent["category"], torrent["tags"], torrent["save_path"], torrent["name"]),
+            ("films", "late", "/data/late", "Late Name"),
+        )
+        self.assertIn(("setAutoManagement", "false"), self.fake.state.actions)
+        self.assertEqual(len(self.fake.state.adds), 1)  # adjusted in place, never added twice
+
+    def test_undo_brings_a_torrent_back_stopped_and_with_its_files(self):
+        batch_id, row_id, files = self.hold_and_wait(magnet(HASH_A, "Big+Buck+Bunny") + "\n")
+        edits = {"skip_files": [files[2]["path"]]}
+        self.call("POST", "/api/add", {"batch": batch_id, "id": row_id, "edits": edits})
+        self.call("POST", "/api/torrents/stop", {"hashes": [HASH_A]})
+        self.call("POST", "/api/torrents/remove", {"hashes": [HASH_A]})
+        status, result, _ = self.call("POST", "/api/torrents/readd", {"hash": HASH_A})
+        self.assertEqual((status, result["status"]), (200, "added"))
+        self.assertEqual(self.fake.state.adds[-1].fields["stopped"], "true")
+        self.assertEqual([f["priority"] for f in self.fake.state.files[HASH_A]], [1, 1, 0])
+        self.assertNotIn(self.fake.state.torrents[HASH_A]["state"], ("downloading",))
 
     def test_watching_controls_only_reach_torrents_added_here(self):
         text = magnet(HASH_A, "Big+Buck+Bunny") + "\n"
@@ -216,6 +256,73 @@ class ChooseWebTest(WebTestCase):
         self.start(self.fake.url)  # a second server, as after a restart
         names = [t["name"] for t in self.call("GET", "/api/watch")[1]["torrents"]]
         self.assertEqual(names, ["Big Buck Bunny"])
+
+    def test_a_link_that_cannot_be_read_says_why_and_can_be_retried(self):
+        url = f"{self.files.url}/later/pack.torrent"
+        batch = self.call("POST", "/api/find", {"text": url + "\n", "files": []})[1]
+        row = self.poll(batch["batch"])["pack.torrent"]
+        self.assertEqual(row["problem"], "the server answered 404 Not Found")
+        data, _ = multi_file_torrent()
+        self.files.files["/later/pack.torrent"] = {"body": data, "type": "application/x-bittorrent"}
+        again = self.call("POST", "/api/probe", {"batch": batch["batch"], "id": row["id"]})[1]
+        self.assertNotIn("problem", again)
+        self.assertEqual(again["file_count"], 3)
+
+    def test_a_file_already_in_the_download_folder_shows_at_find(self):
+        folder = Path(self.tmp.name) / "downloads"
+        folder.mkdir()
+        (folder / "clip.mp4").write_bytes(b"x" * 500)
+        self.state.settings.download_dir = folder
+        self.files.files["/clip.mp4"] = {"body": b"x" * 500}
+        batch = self.call(
+            "POST", "/api/find", {"text": f"{self.files.url}/clip.mp4\n", "files": []}
+        )[1]
+        row = self.poll(batch["batch"])["clip.mp4"]
+        self.assertEqual(
+            (row["status"], row["detail"]), ("exists", "already in the download folder")
+        )
+
+    def test_sizes_for_every_magnet_and_release_of_the_ones_not_added(self):
+        text = magnet(HASH_A, "Big+Buck+Bunny") + "\n" + magnet(HASH_C, "Sintel+Again") + "\n"
+        batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]
+        held = self.call("POST", "/api/files/fetch-all", {"batch": batch["batch"]})[1]["items"]
+        self.assertEqual([r["status"] for r in held], ["held", "held"])
+        rows = self.poll(batch["batch"])
+        self.assertEqual(rows["Big Buck Bunny"]["size"], 884_951_000)
+        first = rows["Big Buck Bunny"]["id"]
+        self.call("POST", "/api/add", {"batch": batch["batch"], "id": first})
+        done = self.call("POST", "/api/finish", {"batch": batch["batch"], "not_sent": []})[1]
+        self.assertEqual(done["recorded"], 2)
+        self.assertIn(HASH_A, self.fake.state.torrents)
+        self.assertNotIn(HASH_C, self.fake.state.torrents)  # never added: released
+        results = {r["display_name"]: r for r in history.load()[0]["results"]}
+        self.assertEqual(results["Sintel Again"]["status"], "not_sent")
+        self.assertIn("released", results["Sintel Again"]["detail"])
+
+    def test_a_new_category_is_created_before_adding(self):
+        batch = self.call("POST", "/api/find", {"text": magnet(HASH_A, "x") + "\n", "files": []})[1]
+        edits = {"category": "open-movies"}
+        self.call(
+            "POST",
+            "/api/add",
+            {"batch": batch["batch"], "id": batch["items"][0]["id"], "edits": edits},
+        )
+        self.assertIn(("createCategory", "open-movies"), self.fake.state.actions)
+        self.assertEqual(self.fake.state.adds[-1].fields["category"], "open-movies")
+
+    def test_remove_can_be_undone(self):
+        batch = self.call("POST", "/api/find", {"text": magnet(HASH_A, "x") + "\n", "files": []})[1]
+        self.call("POST", "/api/add", {"batch": batch["batch"], "id": batch["items"][0]["id"]})
+        self.call("POST", "/api/torrents/remove", {"hashes": [HASH_A]})
+        self.assertNotIn(HASH_A, self.fake.state.torrents)
+        result = self.call("POST", "/api/torrents/readd", {"hash": HASH_A})[1]
+        self.assertEqual(result["status"], "added")
+        self.assertIn(HASH_A, self.fake.state.torrents)
+
+    def test_free_space_for_a_save_path_on_this_computer(self):
+        status, space, _ = self.call("GET", "/api/space?path=" + self.tmp.name)
+        self.assertEqual(status, 200)
+        self.assertGreater(space["free"], 0)
 
     def test_skipped_web_links_are_listed(self):
         text = "see https://example.org/page?passkey=abc and https://example.org/other\n"

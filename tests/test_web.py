@@ -166,13 +166,15 @@ class FlowTest(WebTestCase):
         status, done, _ = self.call(
             "POST", "/api/finish", {"batch": batch["batch"], "not_sent": [rows["local.iso"]["id"]]}
         )
-        self.assertEqual(done["recorded"], 2)
+        self.assertEqual(done["recorded"], 3)  # what was given: the row qBittorrent had too
         saved = history.load()
-        self.assertEqual(sorted(r["status"] for r in saved[0]["results"]), ["added", "not_sent"])
+        statuses = sorted(r["status"] for r in saved[0]["results"])
+        self.assertEqual(statuses, ["added", "exists", "not_sent"])
         self.assertEqual(oct(os.stat(history.history_path()).st_mode & 0o777), "0o600")
 
         status, listing, _ = self.call("GET", "/api/history")
-        self.assertEqual(listing["batches"][0]["counts"], {"added": 1, "not_sent": 1})
+        counts = listing["batches"][0]["counts"]
+        self.assertEqual(counts, {"added": 1, "exists": 1, "not_sent": 1})
         status, again, _ = self.call("POST", "/api/history/reload", {"id": saved[0]["id"]})
         self.assertIn("Big Buck Bunny", [r["display_name"] for r in again["items"]])
         self.assertEqual(

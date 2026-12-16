@@ -168,6 +168,13 @@ class FakeQBittorrent:
                 if path == "/api/v2/torrents/add":
                     return self._add(body)
                 form = {k: v[0] for k, v in parse_qs(body.decode()).items()}
+                if path == "/api/v2/torrents/createCategory":
+                    name = form.get("category", "")
+                    if not name or name in state.categories:
+                        return self._send(409, "Conflict")
+                    state.categories[name] = form.get("savePath", "")
+                    state.actions.append(("createCategory", name))
+                    return self._send(200)
                 if path == "/api/v2/torrents/filePrio":
                     info_hash = form.get("hash", "").lower()
                     files = state.magnet_files(info_hash)
@@ -181,6 +188,41 @@ class FakeQBittorrent:
                             entry["priority"] = int(form.get("priority", "1"))
                     state.actions.append(("filePrio", form.get("id", "")))
                     return self._send(200)
+                hashes = [h for h in form.get("hashes", "").lower().split("|") if h]
+                options = {
+                    "/api/v2/torrents/setCategory": ("category", "category"),
+                    "/api/v2/torrents/addTags": ("tags", "tags"),
+                    "/api/v2/torrents/removeTags": ("tags", "tags"),
+                    "/api/v2/torrents/setAutoManagement": ("enable", "auto_tmm"),
+                    "/api/v2/torrents/setLocation": ("location", "save_path"),
+                }
+                if path in options:
+                    key, field_name = options[path]
+                    value = form.get(key, "")
+                    if path.endswith("setCategory") and value and value not in state.categories:
+                        return self._send(409, "Conflict")
+                    state.actions.append((path.rsplit("/", 1)[1], value))
+                    for info_hash in hashes:
+                        torrent = state.torrents.get(info_hash)
+                        if torrent is None:
+                            continue
+                        if field_name == "tags":
+                            have = [t for t in str(torrent.get("tags") or "").split(",") if t]
+                            given = [t for t in value.split(",") if t]
+                            if path.endswith("addTags"):
+                                have += [t for t in given if t not in have]
+                            else:
+                                have = [t for t in have if t not in given]
+                            torrent["tags"] = ",".join(have)
+                        else:
+                            torrent[field_name] = value
+                    return self._send(200)
+                if path == "/api/v2/torrents/rename":
+                    info_hash = form.get("hash", "").lower()
+                    if info_hash in state.torrents:
+                        state.torrents[info_hash]["name"] = form.get("name", "")
+                    state.actions.append(("rename", form.get("name", "")))
+                    return self._send(200)
                 verbs = {
                     "/api/v2/torrents/start": "downloading",
                     "/api/v2/torrents/resume": "downloading",
@@ -188,7 +230,6 @@ class FakeQBittorrent:
                     "/api/v2/torrents/pause": "pausedDL",
                 }
                 if path in verbs or path == "/api/v2/torrents/delete":
-                    hashes = [h for h in form.get("hashes", "").lower().split("|") if h]
                     state.actions.append((path.rsplit("/", 1)[1], "|".join(hashes)))
                     for info_hash in hashes:
                         if path == "/api/v2/torrents/delete":
