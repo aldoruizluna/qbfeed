@@ -21,8 +21,9 @@ web
 
 ## Product Purpose
 
-qbfeed turns any block of text into qBittorrent downloads. It finds every torrent in the
-text and shows exactly what will happen: new, already in qBittorrent, or invalid. You
+qbfeed turns any block of text into downloads. It finds every torrent in the text, and
+every link to an ordinary file, and shows exactly what will happen: new, already there,
+or invalid. Torrents go to qBittorrent; files are saved by qbfeed into a download folder. You
 choose what to add and how to file it, and then it adds those torrents. The CLI, the TUI
 and the web GUI share one engine and use the same words for every state.
 
@@ -39,6 +40,9 @@ Success means paste → see → add, with no surprises:
   and checks duplicates against the live qBittorrent before adding.
 - **qBittorrent stays the torrent manager.** qbfeed feeds it and watches what it fed.
   The TUI and web GUI are front ends to qbfeed's engine, not another torrent client.
+- **Files are a side door, not a download manager.** A direct file link is saved once,
+  with resume, a free-space check and a refusal of web pages; no mirrors, segments or
+  schedules.
 
 ## Operating Context
 
@@ -57,10 +61,11 @@ Success means paste → see → add, with no surprises:
   - per-torrent options from the input (category, tags, save path, paused, rename)
   - de-duplication within the input and against qBittorrent
   - adding with per-torrent results
-  - statuses: `would add`, `added`, `queued`, `exists`, `failed`, `not sent`
+  - statuses: `would add`, `added`, `saved`, `queued`, `exists`, `failed`, `not sent`
+  - direct downloads of file links into the download folder
 - **CLI (shipped, v0.2):** preview (`-n`, `--offline`), confirm (`-i`), `--json`, stable
   exit codes.
-- **TUI and web GUI (to build):**
+- **TUI and web GUI (shipped, v0.2):**
   - paste, drop or upload input
   - preview with a checkbox per torrent
   - edit category, tags, save path and paused per torrent
@@ -80,8 +85,10 @@ Success means paste → see → add, with no surprises:
 - **Privacy:** URL query strings, which can hold private tracker passkeys, are hidden
   unless the user asks to see a source. History is stored locally, readable only by the
   user, and can be cleared.
-- **Not in scope:** searching indexers, downloading `.torrent` files itself, and managing
-  torrents beyond watching the ones it added (no delete, move or priority controls).
+- **Not in scope:** searching indexers, saving `.torrent` files to disk (links are read in
+  memory only, for size and file lists), and managing torrents beyond the ones it added:
+  for those it offers start, stop, remove with files kept, and choosing their files before
+  they start (owner rulings, 2026-12-16); no move, delete-with-files or priority controls.
 - **Terminology:**
   - torrent, magnet link, `.torrent` link, info hash, batch
   - category and tags, written as qBittorrent writes them
@@ -90,6 +97,11 @@ Success means paste → see → add, with no surprises:
 ## Brand Commitments
 
 - The name is **qbfeed**, always lowercase.
+- **The look (owner, 2026-12-16):** "unicorn rainbow road" colored, textured and themed.
+  The web GUI renders it as a sheet of holographic unicorn stickers (lilac printed
+  backing, foil-ringed panels, one foil sticker silhouette per state), chosen on the
+  decision page. Usability stays on par with or better than qBittorrent's own GUI, and the
+  look never costs a state its shape-plus-word reading.
 - Voice: plain, specific and calm. Say what happened and what to do next, with no
   marketing words.
 - qbfeed is independent of qBittorrent. It never uses qBittorrent's logo, icon or visual

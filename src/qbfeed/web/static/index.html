@@ -5,129 +5,180 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="qbfeed-token" content="{{TOKEN}}">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#1f4d3f">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#221b3d" media="(prefers-color-scheme: dark)">
 <title>qbfeed</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
 <body>
+<svg class="defs" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="foil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8fc7"/><stop offset=".28" stop-color="#ffd36e"/><stop offset=".52" stop-color="#8ef0c8"/><stop offset=".76" stop-color="#8ccfff"/><stop offset="1" stop-color="#c6a4ff"/></linearGradient>
+</defs></svg>
 <a class="skip" href="#main">Skip to content</a>
-<header class="desk">
-  <span class="mark">qbfeed</span>
-  <nav class="tabs" aria-label="Sections">
-    <a href="#add" data-view="add">Add</a>
-    <a href="#watching" data-view="watching">Watching<span class="count" id="watch-count" hidden></span></a>
-    <a href="#history" data-view="history">History</a>
-    <a href="#settings" data-view="settings">Settings</a>
-  </nav>
-  <a class="conn" id="conn" href="#settings" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="conn-text">Connecting to qBittorrent…</span></a>
+<header class="top">
+  <div class="top-bar">
+    <span class="brand"><img src="/static/icon.svg" alt="" width="22" height="22">qbfeed</span>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#add" data-view="add">Add</a>
+      <a href="#watching" data-view="watching">Watching<span class="count" id="watch-count" hidden></span></a>
+      <a href="#history" data-view="history">History</a>
+      <a href="#settings" data-view="settings">Settings</a>
+    </nav>
+    <a class="conn" id="conn" href="#settings" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="conn-host">Connecting to qBittorrent…</span><span id="conn-free"></span></a>
+  </div>
 </header>
 
 <div class="banner" id="banner" role="alert" hidden>
-  <div><strong id="banner-title"></strong> <span id="banner-hint"></span></div>
+  <div class="banner-text"><strong id="banner-title"></strong><span id="banner-hint"></span></div>
   <button type="button" class="link" id="banner-close">Dismiss</button>
 </div>
 
 <main id="main" tabindex="-1">
 
   <section class="view view-login" data-view="login" hidden aria-labelledby="login-title">
-    <form class="card login" id="login-form">
+    <form class="panel login" id="login-form">
       <h1 id="login-title">qbfeed</h1>
-      <p class="hint">This qbfeed is open to the network, so it asks for its web password.</p>
+      <p class="hint">This qbfeed is open to your network, so it asks for its web password.</p>
       <label for="login-password">Web password</label>
       <input id="login-password" type="password" autocomplete="current-password" required>
       <p class="error" id="login-error" role="alert"></p>
-      <button class="btn primary" type="submit">Log in</button>
+      <button class="btn primary" type="submit"><span class="label">Log in</span></button>
     </form>
   </section>
 
-  <section class="view view-add" data-view="add" hidden aria-label="Add torrents">
-    <form class="card paste" id="find-form" aria-labelledby="paste-title">
-      <div>
-        <h2 id="paste-title">Paste anything with torrents in it</h2>
-        <p class="hint">JSON, CSV, RSS, Markdown, a chat message… or drop .torrent files here.</p>
+  <section class="view view-add" data-view="add" hidden aria-label="Add">
+    <form class="panel paste" id="find-form" aria-labelledby="paste-title">
+      <div class="paste-slip">
+        <span id="paste-summary"></span>
+        <button type="button" class="btn quiet small" id="paste-edit">Edit</button>
       </div>
-      <div class="drop" id="drop">
-        <label class="sr-only" for="input">Text to search for torrents</label>
-        <textarea id="input" spellcheck="false" autocomplete="off" placeholder="magnet:?xt=urn:btih:… or a JSON result, an RSS feed, notes…"></textarea>
-        <p class="files" id="file-list" hidden></p>
-      </div>
-      <div class="row-actions">
-        <label class="btn quiet file-btn">Choose .torrent files<input id="files" type="file" accept=".torrent,application/x-bittorrent" multiple class="sr-only"></label>
-        <button class="link" type="button" id="example">Try an example</button>
-      </div>
-      <fieldset class="defaults">
-        <legend>For every torrent</legend>
-        <div class="grid2">
-          <div><label for="d-category">Category</label><select id="d-category"></select></div>
-          <div><label for="d-tags">Tags</label><input id="d-tags" list="tag-list" placeholder="inbox, linux" autocomplete="off"></div>
+      <div class="paste-body">
+        <div>
+          <h2 id="paste-title">Paste anything with links in it</h2>
+          <p class="hint">JSON, CSV, RSS, Markdown, a chat message, links to files… or drop a file anywhere on this page.</p>
         </div>
-        <label for="d-save">Save path</label>
-        <input id="d-save" class="mono" autocomplete="off">
-        <label class="check"><input type="checkbox" id="d-paused"> Add paused</label>
-      </fieldset>
-      <button class="btn find" type="submit" id="find">Find torrents <kbd>⌘↵</kbd></button>
-      <div class="slip" id="slip" hidden></div>
+        <label class="sr-only" for="input">Text to search for torrents and file links</label>
+        <textarea id="input" spellcheck="false" autocomplete="off" placeholder="magnet:?xt=urn:btih:…, a .torrent link, a JSON result, an RSS feed, notes…"></textarea>
+        <div class="file-list" id="file-list" hidden></div>
+        <div class="row-actions">
+          <label class="btn quiet file-btn">Choose files<input id="files" type="file" multiple class="sr-only"></label>
+          <button class="link" type="button" id="example">Try an example</button>
+        </div>
+        <fieldset class="defaults">
+          <legend>For every torrent</legend>
+          <div class="grid2">
+            <div><label for="d-category">Category</label><select id="d-category"></select></div>
+            <div><label for="d-tags">Tags</label><input id="d-tags" list="tag-list" placeholder="inbox, linux" autocomplete="off"></div>
+          </div>
+          <label for="d-save">Save path</label>
+          <input id="d-save" class="mono" autocomplete="off">
+          <p class="note" id="defaults-note" aria-live="polite"></p>
+        </fieldset>
+        <button class="btn find" type="submit" id="find"><span class="label">Find</span> <kbd class="k-enter">⌘↵</kbd></button>
+        <div class="slip" id="slip" hidden></div>
+      </div>
     </form>
 
-    <section class="card list" aria-labelledby="list-title">
+    <section class="panel list" aria-labelledby="list-title">
       <div class="list-head">
-        <h2 id="list-title">Nothing found yet</h2>
-        <p class="meta" id="list-meta"></p>
-        <button class="link" type="button" id="select-new" hidden>Select all new</button>
+        <div class="list-title-row">
+          <h2 id="list-title" tabindex="-1">Nothing found yet</h2>
+          <p class="meta" id="list-meta"></p>
+        </div>
+        <div class="list-tools">
+          <div class="chips" id="chips" role="group" aria-label="Show" hidden></div>
+          <div class="filter" id="list-filter-wrap" hidden>
+            <label class="sr-only" for="list-filter">Filter by name</label>
+            <input id="list-filter" type="search" placeholder="Filter by name  /" autocomplete="off">
+          </div>
+        </div>
+        <div class="bulk" id="bulk" hidden>
+          <span id="bulk-count"></span>
+          <label class="sr-only" for="bulk-cat">Category for the selected rows</label>
+          <select id="bulk-cat"></select>
+          <label class="sr-only" for="bulk-tags">Tags for the selected rows</label>
+          <input id="bulk-tags" list="tag-list" placeholder="Tags for these…" autocomplete="off">
+          <button class="link" type="button" id="bulk-clear">Clear selection</button>
+        </div>
       </div>
       <p class="notice" id="list-notice" hidden></p>
       <div class="scroll" id="list-scroll">
         <div class="empty" id="empty">
-          <p class="empty-title">Your torrents will be listed here before anything is added.</p>
-          <p>Paste on the left and press <strong>Find torrents</strong>. Each one is checked against qBittorrent: <span class="stamp would_add">Would add</span> <span class="stamp exists">Exists</span> <span class="stamp invalid">Invalid</span></p>
-          <p>Use the space bar to tick or untick, <kbd>e</kbd> to edit a torrent, <kbd>?</kbd> for all keys.</p>
+          <div id="first-run">
+            <p class="empty-title">Everything found is listed here first. Nothing is added until you press Add.</p>
+            <p>Paste text, drop a file, or press <strong>Try an example</strong>. Torrents are checked against qBittorrent; links to files are downloaded by qbfeed into your download folder.</p>
+            <p class="legend-title">Each row gets a stamp:</p>
+            <p class="legend"><span class="stamp would_add" title="Not added yet"><span class="w">Would add</span></span> <span class="stamp added" title="qBittorrent accepted it"><span class="w">Added</span></span> <span class="stamp saved" title="qbfeed downloaded the file"><span class="w">Saved</span></span> <span class="stamp exists" title="Already there; nothing sent"><span class="w">Exists</span></span> <span class="stamp failed" title="Refused; the reason is under it"><span class="w">Failed</span></span></p>
+            <p class="keys-hint"><kbd>Space</kbd> ticks, <kbd>e</kbd> edits, <kbd class="k-add">⇧⌘↵</kbd> adds, <button class="link" type="button" id="keys-open">all keys</button>.</p>
+          </div>
+          <div id="nothing" hidden>
+            <p class="empty-title" id="nothing-text"></p>
+            <p>qbfeed looks for magnet links, .torrent links and files, info hashes, and links to files such as .iso, .zip or .pdf.</p>
+          </div>
         </div>
         <table class="found" id="found" hidden>
           <thead>
-            <tr><th scope="col" class="c-inc"><span class="sr-only">Include</span></th><th scope="col">Torrent</th><th scope="col" class="c-size">Size</th><th scope="col" class="c-cat">Category</th><th scope="col" class="c-tags">Tags</th><th scope="col" class="c-status">Status</th></tr>
+            <tr>
+              <th scope="col" class="c-inc"><input type="checkbox" id="select-all" aria-label="Select every row you can add"></th>
+              <th scope="col" class="c-name" data-sort="name" aria-sort="none"><button type="button" class="sort">Name</button></th>
+              <th scope="col" class="c-size" data-sort="size" aria-sort="none"><button type="button" class="sort">Size</button></th>
+              <th scope="col" class="c-cat">Category</th>
+              <th scope="col" class="c-tags">Tags</th>
+              <th scope="col" class="c-status">Status</th>
+            </tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
-        <p class="ignored" id="ignored" hidden></p>
+        <p class="hint filtered-out" id="filtered-out" hidden>No row matches this filter.</p>
+        <details class="ignored" id="ignored" hidden></details>
       </div>
       <div class="addbar" id="addbar">
         <div class="budget">
           <p class="budget-text" id="budget-text">Nothing selected</p>
           <div class="track" aria-hidden="true"><div class="fill" id="budget-fill"></div></div>
         </div>
-        <label class="check"><input type="checkbox" id="paused-all"> Add paused</label>
-        <button class="btn primary add" type="button" id="add" disabled>Add torrents</button>
+        <label class="check"><input type="checkbox" id="paused-all"> <span id="paused-label">Add stopped</span></label>
+        <button class="btn quiet stop" type="button" id="stop" hidden>Stop</button>
+        <button class="btn primary add" type="button" id="add" disabled><span class="label">Add</span> <kbd class="k-add">⇧⌘↵</kbd></button>
       </div>
       <p class="sr-only" id="live" aria-live="polite"></p>
     </section>
   </section>
 
   <section class="view view-watching" data-view="watching" hidden aria-labelledby="watch-title">
-    <div class="card wide">
-      <div class="list-head"><h2 id="watch-title">Watching</h2><p class="meta" id="watch-meta">What you add here, as qBittorrent reports it, every 2 seconds.</p></div>
-      <div class="empty" id="watch-empty"><p class="empty-title">Nothing to watch yet.</p><p>Torrents you add from this page show up here with their progress until you close it.</p></div>
+    <div class="panel wide">
+      <div class="list-head">
+        <div class="list-title-row"><h2 id="watch-title">Watching</h2><p class="meta" id="watch-meta"></p></div>
+        <div class="list-tools" id="watch-tools" hidden>
+          <label for="watch-sort" class="inline-label">Sort</label>
+          <select id="watch-sort"><option value="newest">Newest first</option><option value="progress">Least done first</option><option value="name">Name</option><option value="size">Largest first</option></select>
+          <div class="filter"><label class="sr-only" for="watch-filter">Filter by name</label><input id="watch-filter" type="search" placeholder="Filter by name" autocomplete="off"></div>
+        </div>
+      </div>
+      <div class="empty" id="watch-empty"><p class="empty-title">Nothing to watch yet.</p><p>Torrents and files you add from this page show up here with their progress, and stay here when qbfeed restarts.</p></div>
       <table class="watch" id="watch-table" hidden>
-        <thead><tr><th scope="col">Torrent</th><th scope="col" class="c-prog">Progress</th><th scope="col">State</th><th scope="col" class="num">Down</th><th scope="col" class="num">Time left</th><th scope="col" class="num">Size</th></tr></thead>
+        <thead><tr><th scope="col" class="c-name">Name</th><th scope="col" class="c-prog">Progress</th><th scope="col" class="c-state">State</th><th scope="col" class="num">Down</th><th scope="col" class="num">Up</th><th scope="col" class="num">Time left</th><th scope="col" class="num">Size</th><th scope="col" class="c-act"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody id="watch-rows"></tbody>
       </table>
     </div>
   </section>
 
   <section class="view view-history" data-view="history" hidden aria-labelledby="history-title">
-    <div class="card wide">
-      <div class="list-head"><h2 id="history-title">History</h2><p class="meta" id="history-meta"></p><button class="link danger" type="button" id="history-clear" hidden>Forget all history</button></div>
-      <div class="empty" id="history-empty"><p class="empty-title">No batches yet.</p><p>Each time you add torrents here or in <code>qbfeed tui</code>, the batch is kept on this computer so you can look back or load it again.</p></div>
+    <div class="panel wide">
+      <div class="list-head"><div class="list-title-row"><h2 id="history-title">History</h2><p class="meta" id="history-meta"></p></div><button class="link danger" type="button" id="history-clear" hidden>Forget all history</button></div>
+      <div class="empty" id="history-empty"><p class="empty-title">No batches yet.</p><p>Each time you add from this page or from <code>qbfeed tui</code>, the batch is kept on this computer so you can look back or load it again.</p></div>
       <ol class="batches" id="batches"></ol>
     </div>
   </section>
 
   <section class="view view-settings" data-view="settings" hidden aria-labelledby="settings-title">
-    <div class="card wide settings">
+    <div class="panel wide settings">
       <h2 id="settings-title">Settings</h2>
       <section aria-labelledby="s-conn"><h3 id="s-conn">qBittorrent</h3><dl id="settings-conn"></dl><p class="test"><button class="btn quiet" type="button" id="test-conn">Test connection</button> <span id="test-result" aria-live="polite"></span></p></section>
       <section aria-labelledby="s-def"><h3 id="s-def">Defaults</h3><dl id="settings-defaults"></dl><p class="hint" id="settings-config"></p></section>
+      <section aria-labelledby="s-dl"><h3 id="s-dl">Downloads</h3><dl id="settings-downloads"></dl><p class="hint">Links to files (an .iso, .zip, .mp4, .pdf…) are saved here by qbfeed itself; qBittorrent only handles torrents. Change the folder with <code>--download-dir</code>, <code>QBFEED_DOWNLOAD_DIR</code> or <code>[downloads] dir</code> in the config file.</p></section>
       <section aria-labelledby="s-web"><h3 id="s-web">This page</h3><dl id="settings-web"></dl></section>
       <section aria-labelledby="s-priv"><h3 id="s-priv">History</h3><p class="hint" id="settings-history"></p></section>
     </div>
@@ -146,18 +197,33 @@
   <form method="dialog">
     <h2 id="keys-title">Keys</h2>
     <dl class="keys">
-      <dt><kbd>⌘↵</kbd> / <kbd>Ctrl+↵</kbd></dt><dd>Find torrents in the pasted text</dd>
-      <dt><kbd>j</kbd> <kbd>k</kbd> or <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>Move between torrents</dd>
-      <dt><kbd>Space</kbd></dt><dd>Tick or untick a torrent</dd>
-      <dt><kbd>e</kbd></dt><dd>Edit save path, paused and name</dd>
-      <dt><kbd>a</kbd></dt><dd>Select every new torrent</dd>
+      <dt><kbd class="k-enter">⌘↵</kbd></dt><dd>Find what is in the pasted text</dd>
+      <dt><kbd class="k-add">⇧⌘↵</kbd></dt><dd>Add the ticked rows</dd>
+      <dt><kbd>j</kbd> <kbd>k</kbd> or <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>Move between rows</dd>
+      <dt><kbd>Space</kbd></dt><dd>Tick or untick a row (with <kbd>Shift</kbd>: every row since the last one)</dd>
+      <dt><kbd>a</kbd></dt><dd>Tick every new row (again: untick them)</dd>
+      <dt><kbd>x</kbd></dt><dd>Untick everything</dd>
+      <dt><kbd>e</kbd></dt><dd>Details: save path, name, start or stay stopped, which files</dd>
+      <dt><kbd>/</kbd></dt><dd>Filter the list by name</dd>
       <dt><kbd>Esc</kbd></dt><dd>Stop adding</dd>
       <dt><kbd>?</kbd></dt><dd>Show these keys</dd>
     </dl>
+    <h3>Stamps</h3>
+    <dl class="keys stamps-legend">
+      <dt><span class="stamp would_add"><span class="w">Would add</span></span></dt><dd>Not added yet. Ticked rows are added when you press Add.</dd>
+      <dt><span class="stamp added"><span class="w">Added</span></span></dt><dd>qBittorrent accepted it.</dd>
+      <dt><span class="stamp queued"><span class="w">Queued</span></span></dt><dd>Accepted; qBittorrent is still getting its details.</dd>
+      <dt><span class="stamp saved"><span class="w">Saved</span></span></dt><dd>qbfeed downloaded the file.</dd>
+      <dt><span class="stamp exists"><span class="w">Exists</span></span></dt><dd>Already there. Nothing was sent.</dd>
+      <dt><span class="stamp failed"><span class="w">Failed</span></span></dt><dd>Refused or not downloaded; the reason is under it.</dd>
+      <dt><span class="stamp not_sent"><span class="w">Not sent</span></span></dt><dd>Stopped before it was sent.</dd>
+    </dl>
+    <p class="hint"><a href="https://github.com/aldoruizluna/qbfeed/blob/main/docs/GUIDE.md#16-the-browser-interface" target="_blank" rel="noopener">The guide</a> explains every part of this page.</p>
     <div class="dialog-actions"><button class="btn quiet" value="close">Close</button></div>
   </form>
 </dialog>
 
 <datalist id="tag-list"></datalist>
+<div class="drop-veil" id="drop-veil" aria-hidden="true"><p>Drop to find the torrents and file links in it</p><p class="hint">Text, JSON, CSV, RTF, Markdown, HTML or .torrent files. Nothing is added until you press Add.</p></div>
 </body>
 </html>

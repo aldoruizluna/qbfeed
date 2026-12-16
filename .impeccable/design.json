@@ -1,0 +1,1159 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T08:45:28+00:00",
+  "title": "Design System: qbfeed",
+  "extensions": {
+    "colorMeta": {
+      "pink": {
+        "role": "primary",
+        "displayName": "Bubblegum Foil",
+        "canonical": "#ff8fc7",
+        "tonalRamp": [
+          "oklch(15% 0.052 349.7)",
+          "oklch(26% 0.094 349.7)",
+          "oklch(38% 0.128 349.7)",
+          "oklch(50% 0.147 349.7)",
+          "oklch(62% 0.147 349.7)",
+          "oklch(74% 0.128 349.7)",
+          "oklch(85% 0.094 349.7)",
+          "oklch(95% 0.052 349.7)"
+        ]
+      },
+      "butter": {
+        "role": "primary",
+        "displayName": "Butter Foil",
+        "canonical": "#ffd36e",
+        "tonalRamp": [
+          "oklch(15% 0.045 86.1)",
+          "oklch(26% 0.082 86.1)",
+          "oklch(38% 0.111 86.1)",
+          "oklch(50% 0.127 86.1)",
+          "oklch(62% 0.127 86.1)",
+          "oklch(74% 0.111 86.1)",
+          "oklch(85% 0.082 86.1)",
+          "oklch(95% 0.045 86.1)"
+        ]
+      },
+      "mint": {
+        "role": "primary",
+        "displayName": "Mint Foil",
+        "canonical": "#8ef0c8",
+        "tonalRamp": [
+          "oklch(15% 0.038 165.9)",
+          "oklch(26% 0.069 165.9)",
+          "oklch(38% 0.094 165.9)",
+          "oklch(50% 0.107 165.9)",
+          "oklch(62% 0.107 165.9)",
+          "oklch(74% 0.094 165.9)",
+          "oklch(85% 0.069 165.9)",
+          "oklch(95% 0.038 165.9)"
+        ]
+      },
+      "sky": {
+        "role": "primary",
+        "displayName": "Sky Foil",
+        "canonical": "#8ccfff",
+        "tonalRamp": [
+          "oklch(15% 0.034 240.6)",
+          "oklch(26% 0.061 240.6)",
+          "oklch(38% 0.082 240.6)",
+          "oklch(50% 0.094 240.6)",
+          "oklch(62% 0.094 240.6)",
+          "oklch(74% 0.082 240.6)",
+          "oklch(85% 0.061 240.6)",
+          "oklch(95% 0.034 240.6)"
+        ]
+      },
+      "lilac": {
+        "role": "primary",
+        "displayName": "Lilac Foil",
+        "canonical": "#c6a4ff",
+        "tonalRamp": [
+          "oklch(15% 0.046 300.6)",
+          "oklch(26% 0.083 300.6)",
+          "oklch(38% 0.112 300.6)",
+          "oklch(50% 0.129 300.6)",
+          "oklch(62% 0.129 300.6)",
+          "oklch(74% 0.112 300.6)",
+          "oklch(85% 0.083 300.6)",
+          "oklch(95% 0.046 300.6)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Sticker Backing",
+        "canonical": "#f7f2ff",
+        "tonalRamp": [
+          "oklch(15% 0.007 303.4)",
+          "oklch(26% 0.013 303.4)",
+          "oklch(38% 0.017 303.4)",
+          "oklch(50% 0.020 303.4)",
+          "oklch(62% 0.020 303.4)",
+          "oklch(74% 0.017 303.4)",
+          "oklch(85% 0.013 303.4)",
+          "oklch(95% 0.007 303.4)"
+        ],
+        "night": "night-ground"
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Gloss White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.007 89.9)",
+          "oklch(26% 0.013 89.9)",
+          "oklch(38% 0.017 89.9)",
+          "oklch(50% 0.020 89.9)",
+          "oklch(62% 0.020 89.9)",
+          "oklch(74% 0.017 89.9)",
+          "oklch(85% 0.013 89.9)",
+          "oklch(95% 0.007 89.9)"
+        ],
+        "night": "night-panel"
+      },
+      "panel-2": {
+        "role": "neutral",
+        "displayName": "Pearl",
+        "canonical": "#fbf8ff",
+        "tonalRamp": [
+          "oklch(15% 0.007 305.4)",
+          "oklch(26% 0.013 305.4)",
+          "oklch(38% 0.017 305.4)",
+          "oklch(50% 0.020 305.4)",
+          "oklch(62% 0.020 305.4)",
+          "oklch(74% 0.017 305.4)",
+          "oklch(85% 0.013 305.4)",
+          "oklch(95% 0.007 305.4)"
+        ],
+        "night": "night-panel-2"
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet Lilac",
+        "canonical": "#f3edff",
+        "tonalRamp": [
+          "oklch(15% 0.009 301.1)",
+          "oklch(26% 0.016 301.1)",
+          "oklch(38% 0.021 301.1)",
+          "oklch(50% 0.024 301.1)",
+          "oklch(62% 0.024 301.1)",
+          "oklch(74% 0.021 301.1)",
+          "oklch(85% 0.016 301.1)",
+          "oklch(95% 0.009 301.1)"
+        ],
+        "night": "night-sheet"
+      },
+      "ink": {
+        "role": "primary",
+        "displayName": "Ink Violet",
+        "canonical": "#2a2150",
+        "tonalRamp": [
+          "oklch(15% 0.029 288.9)",
+          "oklch(26% 0.052 288.9)",
+          "oklch(38% 0.071 288.9)",
+          "oklch(50% 0.081 288.9)",
+          "oklch(62% 0.081 288.9)",
+          "oklch(74% 0.071 288.9)",
+          "oklch(85% 0.052 288.9)",
+          "oklch(95% 0.029 288.9)"
+        ],
+        "night": "night-ink"
+      },
+      "mute": {
+        "role": "neutral",
+        "displayName": "Muted Violet",
+        "canonical": "#544a7a",
+        "tonalRamp": [
+          "oklch(15% 0.027 292.5)",
+          "oklch(26% 0.049 292.5)",
+          "oklch(38% 0.067 292.5)",
+          "oklch(50% 0.077 292.5)",
+          "oklch(62% 0.077 292.5)",
+          "oklch(74% 0.067 292.5)",
+          "oklch(85% 0.049 292.5)",
+          "oklch(95% 0.027 292.5)"
+        ],
+        "night": "night-mute"
+      },
+      "hint": {
+        "role": "neutral",
+        "displayName": "Hint Violet",
+        "canonical": "#655c8a",
+        "tonalRamp": [
+          "oklch(15% 0.025 292.6)",
+          "oklch(26% 0.046 292.6)",
+          "oklch(38% 0.062 292.6)",
+          "oklch(50% 0.072 292.6)",
+          "oklch(62% 0.072 292.6)",
+          "oklch(74% 0.062 292.6)",
+          "oklch(85% 0.046 292.6)",
+          "oklch(95% 0.025 292.6)"
+        ],
+        "night": "night-hint"
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#e6ddf7",
+        "tonalRamp": [
+          "oklch(15% 0.013 301.4)",
+          "oklch(26% 0.023 301.4)",
+          "oklch(38% 0.031 301.4)",
+          "oklch(50% 0.036 301.4)",
+          "oklch(62% 0.036 301.4)",
+          "oklch(74% 0.031 301.4)",
+          "oklch(85% 0.023 301.4)",
+          "oklch(95% 0.013 301.4)"
+        ],
+        "night": "night-line"
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Die Edge",
+        "canonical": "#8f82b8",
+        "tonalRamp": [
+          "oklch(15% 0.028 295.1)",
+          "oklch(26% 0.051 295.1)",
+          "oklch(38% 0.069 295.1)",
+          "oklch(50% 0.080 295.1)",
+          "oklch(62% 0.080 295.1)",
+          "oklch(74% 0.069 295.1)",
+          "oklch(85% 0.051 295.1)",
+          "oklch(95% 0.028 295.1)"
+        ],
+        "night": "night-edge"
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Focus Violet",
+        "canonical": "#6d4ad6",
+        "tonalRamp": [
+          "oklch(15% 0.071 289.0)",
+          "oklch(26% 0.129 289.0)",
+          "oklch(38% 0.175 289.0)",
+          "oklch(50% 0.200 289.0)",
+          "oklch(62% 0.200 289.0)",
+          "oklch(74% 0.175 289.0)",
+          "oklch(85% 0.129 289.0)",
+          "oklch(95% 0.071 289.0)"
+        ],
+        "night": "night-focus"
+      },
+      "wash": {
+        "role": "neutral",
+        "displayName": "Lilac Wash",
+        "canonical": "#efe7ff",
+        "tonalRamp": [
+          "oklch(15% 0.012 300.9)",
+          "oklch(26% 0.021 300.9)",
+          "oklch(38% 0.028 300.9)",
+          "oklch(50% 0.033 300.9)",
+          "oklch(62% 0.033 300.9)",
+          "oklch(74% 0.028 300.9)",
+          "oklch(85% 0.021 300.9)",
+          "oklch(95% 0.012 300.9)"
+        ],
+        "night": "night-wash"
+      },
+      "bad": {
+        "role": "status",
+        "displayName": "Bad",
+        "canonical": "#9b1c4f",
+        "tonalRamp": [
+          "oklch(15% 0.058 2.9)",
+          "oklch(26% 0.104 2.9)",
+          "oklch(38% 0.141 2.9)",
+          "oklch(50% 0.162 2.9)",
+          "oklch(62% 0.162 2.9)",
+          "oklch(74% 0.141 2.9)",
+          "oklch(85% 0.104 2.9)",
+          "oklch(95% 0.058 2.9)"
+        ],
+        "night": "night-bad"
+      },
+      "bad-wash": {
+        "role": "status",
+        "displayName": "Bad Wash",
+        "canonical": "#ffe8f1",
+        "tonalRamp": [
+          "oklch(15% 0.010 351.9)",
+          "oklch(26% 0.017 351.9)",
+          "oklch(38% 0.024 351.9)",
+          "oklch(50% 0.027 351.9)",
+          "oklch(62% 0.027 351.9)",
+          "oklch(74% 0.024 351.9)",
+          "oklch(85% 0.017 351.9)",
+          "oklch(95% 0.010 351.9)"
+        ],
+        "night": "night-bad-wash"
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Warn",
+        "canonical": "#7a4d00",
+        "tonalRamp": [
+          "oklch(15% 0.035 71.2)",
+          "oklch(26% 0.063 71.2)",
+          "oklch(38% 0.085 71.2)",
+          "oklch(50% 0.097 71.2)",
+          "oklch(62% 0.097 71.2)",
+          "oklch(74% 0.085 71.2)",
+          "oklch(85% 0.063 71.2)",
+          "oklch(95% 0.035 71.2)"
+        ],
+        "night": "night-warn"
+      },
+      "good": {
+        "role": "status",
+        "displayName": "Good",
+        "canonical": "#1d6b4f",
+        "tonalRamp": [
+          "oklch(15% 0.031 164.8)",
+          "oklch(26% 0.055 164.8)",
+          "oklch(38% 0.075 164.8)",
+          "oklch(50% 0.086 164.8)",
+          "oklch(62% 0.086 164.8)",
+          "oklch(74% 0.075 164.8)",
+          "oklch(85% 0.055 164.8)",
+          "oklch(95% 0.031 164.8)"
+        ],
+        "night": "night-good"
+      },
+      "on-ink": {
+        "role": "neutral",
+        "displayName": "On Ink",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.007 89.9)",
+          "oklch(26% 0.013 89.9)",
+          "oklch(38% 0.017 89.9)",
+          "oklch(50% 0.020 89.9)",
+          "oklch(62% 0.020 89.9)",
+          "oklch(74% 0.017 89.9)",
+          "oklch(85% 0.013 89.9)",
+          "oklch(95% 0.007 89.9)"
+        ],
+        "night": "night-on-ink"
+      },
+      "tint-none": {
+        "role": "category",
+        "displayName": "No Category Tint",
+        "canonical": "#f1ecfa",
+        "tonalRamp": [
+          "oklch(15% 0.007 302.2)",
+          "oklch(26% 0.013 302.2)",
+          "oklch(38% 0.017 302.2)",
+          "oklch(50% 0.020 302.2)",
+          "oklch(62% 0.020 302.2)",
+          "oklch(74% 0.017 302.2)",
+          "oklch(85% 0.013 302.2)",
+          "oklch(95% 0.007 302.2)"
+        ],
+        "night": "night-tint-none"
+      },
+      "tint-1": {
+        "role": "category",
+        "displayName": "Blush Tint",
+        "canonical": "#ffe0ef",
+        "tonalRamp": [
+          "oklch(15% 0.014 347.1)",
+          "oklch(26% 0.025 347.1)",
+          "oklch(38% 0.034 347.1)",
+          "oklch(50% 0.039 347.1)",
+          "oklch(62% 0.039 347.1)",
+          "oklch(74% 0.034 347.1)",
+          "oklch(85% 0.025 347.1)",
+          "oklch(95% 0.014 347.1)"
+        ],
+        "night": "night-tint-1"
+      },
+      "tint-2": {
+        "role": "category",
+        "displayName": "Cream Tint",
+        "canonical": "#fff0c8",
+        "tonalRamp": [
+          "oklch(15% 0.019 89.9)",
+          "oklch(26% 0.034 89.9)",
+          "oklch(38% 0.047 89.9)",
+          "oklch(50% 0.053 89.9)",
+          "oklch(62% 0.053 89.9)",
+          "oklch(74% 0.047 89.9)",
+          "oklch(85% 0.034 89.9)",
+          "oklch(95% 0.019 89.9)"
+        ],
+        "night": "night-tint-2"
+      },
+      "tint-3": {
+        "role": "category",
+        "displayName": "Mint Tint",
+        "canonical": "#d8f8ea",
+        "tonalRamp": [
+          "oklch(15% 0.013 167.3)",
+          "oklch(26% 0.024 167.3)",
+          "oklch(38% 0.033 167.3)",
+          "oklch(50% 0.038 167.3)",
+          "oklch(62% 0.038 167.3)",
+          "oklch(74% 0.033 167.3)",
+          "oklch(85% 0.024 167.3)",
+          "oklch(95% 0.013 167.3)"
+        ],
+        "night": "night-tint-3"
+      },
+      "tint-4": {
+        "role": "category",
+        "displayName": "Sky Tint",
+        "canonical": "#ddf0ff",
+        "tonalRamp": [
+          "oklch(15% 0.010 241.6)",
+          "oklch(26% 0.018 241.6)",
+          "oklch(38% 0.025 241.6)",
+          "oklch(50% 0.028 241.6)",
+          "oklch(62% 0.028 241.6)",
+          "oklch(74% 0.025 241.6)",
+          "oklch(85% 0.018 241.6)",
+          "oklch(95% 0.010 241.6)"
+        ],
+        "night": "night-tint-4"
+      },
+      "tint-5": {
+        "role": "category",
+        "displayName": "Lavender Tint",
+        "canonical": "#ece2ff",
+        "tonalRamp": [
+          "oklch(15% 0.014 301.3)",
+          "oklch(26% 0.025 301.3)",
+          "oklch(38% 0.035 301.3)",
+          "oklch(50% 0.040 301.3)",
+          "oklch(62% 0.040 301.3)",
+          "oklch(74% 0.035 301.3)",
+          "oklch(85% 0.025 301.3)",
+          "oklch(95% 0.014 301.3)"
+        ],
+        "night": "night-tint-5"
+      },
+      "tint-6": {
+        "role": "category",
+        "displayName": "Peach Tint",
+        "canonical": "#ffe6d6",
+        "tonalRamp": [
+          "oklch(15% 0.012 54.8)",
+          "oklch(26% 0.022 54.8)",
+          "oklch(38% 0.030 54.8)",
+          "oklch(50% 0.034 54.8)",
+          "oklch(62% 0.034 54.8)",
+          "oklch(74% 0.030 54.8)",
+          "oklch(85% 0.022 54.8)",
+          "oklch(95% 0.012 54.8)"
+        ],
+        "night": "night-tint-6"
+      },
+      "night-ground": {
+        "role": "neutral",
+        "displayName": "Night Sticker Backing",
+        "canonical": "#17122d",
+        "tonalRamp": [
+          "oklch(15% 0.018 289.5)",
+          "oklch(26% 0.033 289.5)",
+          "oklch(38% 0.045 289.5)",
+          "oklch(50% 0.051 289.5)",
+          "oklch(62% 0.051 289.5)",
+          "oklch(74% 0.045 289.5)",
+          "oklch(85% 0.033 289.5)",
+          "oklch(95% 0.018 289.5)"
+        ],
+        "light": "ground"
+      },
+      "night-panel": {
+        "role": "neutral",
+        "displayName": "Night Gloss White",
+        "canonical": "#221b3d",
+        "tonalRamp": [
+          "oklch(15% 0.022 290.6)",
+          "oklch(26% 0.040 290.6)",
+          "oklch(38% 0.054 290.6)",
+          "oklch(50% 0.062 290.6)",
+          "oklch(62% 0.062 290.6)",
+          "oklch(74% 0.054 290.6)",
+          "oklch(85% 0.040 290.6)",
+          "oklch(95% 0.022 290.6)"
+        ],
+        "light": "panel"
+      },
+      "night-panel-2": {
+        "role": "neutral",
+        "displayName": "Night Pearl",
+        "canonical": "#1d1736",
+        "tonalRamp": [
+          "oklch(15% 0.020 289.9)",
+          "oklch(26% 0.037 289.9)",
+          "oklch(38% 0.050 289.9)",
+          "oklch(50% 0.057 289.9)",
+          "oklch(62% 0.057 289.9)",
+          "oklch(74% 0.050 289.9)",
+          "oklch(85% 0.037 289.9)",
+          "oklch(95% 0.020 289.9)"
+        ],
+        "light": "panel-2"
+      },
+      "night-sheet": {
+        "role": "neutral",
+        "displayName": "Night Sheet Lilac",
+        "canonical": "#1a1432",
+        "tonalRamp": [
+          "oklch(15% 0.020 290.0)",
+          "oklch(26% 0.036 290.0)",
+          "oklch(38% 0.049 290.0)",
+          "oklch(50% 0.056 290.0)",
+          "oklch(62% 0.056 290.0)",
+          "oklch(74% 0.049 290.0)",
+          "oklch(85% 0.036 290.0)",
+          "oklch(95% 0.020 290.0)"
+        ],
+        "light": "sheet"
+      },
+      "night-ink": {
+        "role": "primary",
+        "displayName": "Night Ink Violet",
+        "canonical": "#f3eeff",
+        "tonalRamp": [
+          "oklch(15% 0.008 299.4)",
+          "oklch(26% 0.015 299.4)",
+          "oklch(38% 0.020 299.4)",
+          "oklch(50% 0.023 299.4)",
+          "oklch(62% 0.023 299.4)",
+          "oklch(74% 0.020 299.4)",
+          "oklch(85% 0.015 299.4)",
+          "oklch(95% 0.008 299.4)"
+        ],
+        "light": "ink"
+      },
+      "night-mute": {
+        "role": "neutral",
+        "displayName": "Night Muted Violet",
+        "canonical": "#c6bce8",
+        "tonalRamp": [
+          "oklch(15% 0.022 295.4)",
+          "oklch(26% 0.039 295.4)",
+          "oklch(38% 0.053 295.4)",
+          "oklch(50% 0.061 295.4)",
+          "oklch(62% 0.061 295.4)",
+          "oklch(74% 0.053 295.4)",
+          "oklch(85% 0.039 295.4)",
+          "oklch(95% 0.022 295.4)"
+        ],
+        "light": "mute"
+      },
+      "night-hint": {
+        "role": "neutral",
+        "displayName": "Night Hint Violet",
+        "canonical": "#b4a9d8",
+        "tonalRamp": [
+          "oklch(15% 0.024 295.5)",
+          "oklch(26% 0.043 295.5)",
+          "oklch(38% 0.058 295.5)",
+          "oklch(50% 0.066 295.5)",
+          "oklch(62% 0.066 295.5)",
+          "oklch(74% 0.058 295.5)",
+          "oklch(85% 0.043 295.5)",
+          "oklch(95% 0.024 295.5)"
+        ],
+        "light": "hint"
+      },
+      "night-line": {
+        "role": "neutral",
+        "displayName": "Night Hairline",
+        "canonical": "#3a3060",
+        "tonalRamp": [
+          "oklch(15% 0.029 291.1)",
+          "oklch(26% 0.052 291.1)",
+          "oklch(38% 0.070 291.1)",
+          "oklch(50% 0.081 291.1)",
+          "oklch(62% 0.081 291.1)",
+          "oklch(74% 0.070 291.1)",
+          "oklch(85% 0.052 291.1)",
+          "oklch(95% 0.029 291.1)"
+        ],
+        "light": "line"
+      },
+      "night-edge": {
+        "role": "neutral",
+        "displayName": "Night Die Edge",
+        "canonical": "#8a7cc0",
+        "tonalRamp": [
+          "oklch(15% 0.036 292.7)",
+          "oklch(26% 0.064 292.7)",
+          "oklch(38% 0.087 292.7)",
+          "oklch(50% 0.100 292.7)",
+          "oklch(62% 0.100 292.7)",
+          "oklch(74% 0.087 292.7)",
+          "oklch(85% 0.064 292.7)",
+          "oklch(95% 0.036 292.7)"
+        ],
+        "light": "edge"
+      },
+      "night-focus": {
+        "role": "primary",
+        "displayName": "Night Focus Violet",
+        "canonical": "#c6a4ff",
+        "tonalRamp": [
+          "oklch(15% 0.046 300.6)",
+          "oklch(26% 0.083 300.6)",
+          "oklch(38% 0.112 300.6)",
+          "oklch(50% 0.129 300.6)",
+          "oklch(62% 0.129 300.6)",
+          "oklch(74% 0.112 300.6)",
+          "oklch(85% 0.083 300.6)",
+          "oklch(95% 0.046 300.6)"
+        ],
+        "light": "focus"
+      },
+      "night-wash": {
+        "role": "neutral",
+        "displayName": "Night Lilac Wash",
+        "canonical": "#2f2652",
+        "tonalRamp": [
+          "oklch(15% 0.027 290.4)",
+          "oklch(26% 0.049 290.4)",
+          "oklch(38% 0.066 290.4)",
+          "oklch(50% 0.076 290.4)",
+          "oklch(62% 0.076 290.4)",
+          "oklch(74% 0.066 290.4)",
+          "oklch(85% 0.049 290.4)",
+          "oklch(95% 0.027 290.4)"
+        ],
+        "light": "wash"
+      },
+      "night-bad": {
+        "role": "status",
+        "displayName": "Night Bad",
+        "canonical": "#ff9cc2",
+        "tonalRamp": [
+          "oklch(15% 0.044 355.8)",
+          "oklch(26% 0.079 355.8)",
+          "oklch(38% 0.108 355.8)",
+          "oklch(50% 0.124 355.8)",
+          "oklch(62% 0.124 355.8)",
+          "oklch(74% 0.108 355.8)",
+          "oklch(85% 0.079 355.8)",
+          "oklch(95% 0.044 355.8)"
+        ],
+        "light": "bad"
+      },
+      "night-bad-wash": {
+        "role": "status",
+        "displayName": "Night Bad Wash",
+        "canonical": "#3d1a2f",
+        "tonalRamp": [
+          "oklch(15% 0.022 345.0)",
+          "oklch(26% 0.040 345.0)",
+          "oklch(38% 0.054 345.0)",
+          "oklch(50% 0.062 345.0)",
+          "oklch(62% 0.062 345.0)",
+          "oklch(74% 0.054 345.0)",
+          "oklch(85% 0.040 345.0)",
+          "oklch(95% 0.022 345.0)"
+        ],
+        "light": "bad-wash"
+      },
+      "night-warn": {
+        "role": "status",
+        "displayName": "Night Warn",
+        "canonical": "#ffd36e",
+        "tonalRamp": [
+          "oklch(15% 0.045 86.1)",
+          "oklch(26% 0.082 86.1)",
+          "oklch(38% 0.111 86.1)",
+          "oklch(50% 0.127 86.1)",
+          "oklch(62% 0.127 86.1)",
+          "oklch(74% 0.111 86.1)",
+          "oklch(85% 0.082 86.1)",
+          "oklch(95% 0.045 86.1)"
+        ],
+        "light": "warn"
+      },
+      "night-good": {
+        "role": "status",
+        "displayName": "Night Good",
+        "canonical": "#8ef0c8",
+        "tonalRamp": [
+          "oklch(15% 0.038 165.9)",
+          "oklch(26% 0.069 165.9)",
+          "oklch(38% 0.094 165.9)",
+          "oklch(50% 0.107 165.9)",
+          "oklch(62% 0.107 165.9)",
+          "oklch(74% 0.094 165.9)",
+          "oklch(85% 0.069 165.9)",
+          "oklch(95% 0.038 165.9)"
+        ],
+        "light": "good"
+      },
+      "night-on-ink": {
+        "role": "neutral",
+        "displayName": "Night On Ink",
+        "canonical": "#17122d",
+        "tonalRamp": [
+          "oklch(15% 0.018 289.5)",
+          "oklch(26% 0.033 289.5)",
+          "oklch(38% 0.045 289.5)",
+          "oklch(50% 0.051 289.5)",
+          "oklch(62% 0.051 289.5)",
+          "oklch(74% 0.045 289.5)",
+          "oklch(85% 0.033 289.5)",
+          "oklch(95% 0.018 289.5)"
+        ],
+        "light": "on-ink"
+      },
+      "night-tint-none": {
+        "role": "category",
+        "displayName": "Night No Category Tint",
+        "canonical": "#2b2349",
+        "tonalRamp": [
+          "oklch(15% 0.024 291.2)",
+          "oklch(26% 0.043 291.2)",
+          "oklch(38% 0.058 291.2)",
+          "oklch(50% 0.067 291.2)",
+          "oklch(62% 0.067 291.2)",
+          "oklch(74% 0.058 291.2)",
+          "oklch(85% 0.043 291.2)",
+          "oklch(95% 0.024 291.2)"
+        ],
+        "light": "tint-none"
+      },
+      "night-tint-1": {
+        "role": "category",
+        "displayName": "Night Blush Tint",
+        "canonical": "#4a2440",
+        "tonalRamp": [
+          "oklch(15% 0.025 337.9)",
+          "oklch(26% 0.045 337.9)",
+          "oklch(38% 0.061 337.9)",
+          "oklch(50% 0.069 337.9)",
+          "oklch(62% 0.069 337.9)",
+          "oklch(74% 0.061 337.9)",
+          "oklch(85% 0.045 337.9)",
+          "oklch(95% 0.025 337.9)"
+        ],
+        "light": "tint-1"
+      },
+      "night-tint-2": {
+        "role": "category",
+        "displayName": "Night Cream Tint",
+        "canonical": "#45391c",
+        "tonalRamp": [
+          "oklch(15% 0.017 87.4)",
+          "oklch(26% 0.030 87.4)",
+          "oklch(38% 0.041 87.4)",
+          "oklch(50% 0.047 87.4)",
+          "oklch(62% 0.047 87.4)",
+          "oklch(74% 0.041 87.4)",
+          "oklch(85% 0.030 87.4)",
+          "oklch(95% 0.017 87.4)"
+        ],
+        "light": "tint-2"
+      },
+      "night-tint-3": {
+        "role": "category",
+        "displayName": "Night Mint Tint",
+        "canonical": "#1d4338",
+        "tonalRamp": [
+          "oklch(15% 0.017 172.2)",
+          "oklch(26% 0.030 172.2)",
+          "oklch(38% 0.041 172.2)",
+          "oklch(50% 0.047 172.2)",
+          "oklch(62% 0.047 172.2)",
+          "oklch(74% 0.041 172.2)",
+          "oklch(85% 0.030 172.2)",
+          "oklch(95% 0.017 172.2)"
+        ],
+        "light": "tint-3"
+      },
+      "night-tint-4": {
+        "role": "category",
+        "displayName": "Night Sky Tint",
+        "canonical": "#1d3a52",
+        "tonalRamp": [
+          "oklch(15% 0.019 245.4)",
+          "oklch(26% 0.035 245.4)",
+          "oklch(38% 0.047 245.4)",
+          "oklch(50% 0.054 245.4)",
+          "oklch(62% 0.054 245.4)",
+          "oklch(74% 0.047 245.4)",
+          "oklch(85% 0.035 245.4)",
+          "oklch(95% 0.019 245.4)"
+        ],
+        "light": "tint-4"
+      },
+      "night-tint-5": {
+        "role": "category",
+        "displayName": "Night Lavender Tint",
+        "canonical": "#352a5c",
+        "tonalRamp": [
+          "oklch(15% 0.030 291.0)",
+          "oklch(26% 0.054 291.0)",
+          "oklch(38% 0.074 291.0)",
+          "oklch(50% 0.085 291.0)",
+          "oklch(62% 0.085 291.0)",
+          "oklch(74% 0.074 291.0)",
+          "oklch(85% 0.054 291.0)",
+          "oklch(95% 0.030 291.0)"
+        ],
+        "light": "tint-5"
+      },
+      "night-tint-6": {
+        "role": "category",
+        "displayName": "Night Peach Tint",
+        "canonical": "#4a2f22",
+        "tonalRamp": [
+          "oklch(15% 0.016 46.4)",
+          "oklch(26% 0.029 46.4)",
+          "oklch(38% 0.039 46.4)",
+          "oklch(50% 0.045 46.4)",
+          "oklch(62% 0.045 46.4)",
+          "oklch(74% 0.039 46.4)",
+          "oklch(85% 0.029 46.4)",
+          "oklch(95% 0.016 46.4)"
+        ],
+        "light": "tint-6"
+      }
+    },
+    "typographyMeta": {
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "The wordmark beside the foil tile icon; 19px on phones."
+      },
+      "heading-1": {
+        "displayName": "Heading 1",
+        "purpose": "The login card title only."
+      },
+      "heading-2": {
+        "displayName": "Heading 2",
+        "purpose": "Panel and dialog titles."
+      },
+      "heading-3": {
+        "displayName": "Heading 3",
+        "purpose": "Settings sections and dialog sub-heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All running text; 16px under 860px."
+      },
+      "row-name": {
+        "displayName": "Row Name",
+        "purpose": "The name on a sticker row, clamped to two lines."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Buttons, category pills, tab links; 15px on Add and Find."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Form labels, chips, link buttons, row meta."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "The uppercase word on a status sticker, only there."
+      },
+      "numeric": {
+        "displayName": "Numeric",
+        "purpose": "Sizes, percentages, counts and budget figures, tabular."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Only raw text the user brings: the paste textarea, a source link, the save path."
+      }
+    },
+    "gradients": [
+      {
+        "name": "foil",
+        "value": "linear-gradient(110deg, #ff8fc7, #ffd36e 28%, #8ef0c8 52%, #8ccfff 76%, #c6a4ff)",
+        "purpose": "Tab underline, size ramp, budget and progress fills, the sending row's edge."
+      },
+      {
+        "name": "ring",
+        "value": "conic-gradient(from 210deg, #ff8fc7, #ffd36e, #8ef0c8, #8ccfff, #c6a4ff, #ff8fc7)",
+        "purpose": "The 2px rim of panels, dialogs and primary buttons (border-box under a solid padding-box)."
+      },
+      {
+        "name": "foil-svg",
+        "value": "linearGradient x1=0 y1=0 x2=1 y2=1; stops 0 #ff8fc7, .28 #ffd36e, .52 #8ef0c8, .76 #8ccfff, 1 #c6a4ff",
+        "purpose": "Fill of every status mark (#foil in index.html) and the app icon tile."
+      },
+      {
+        "name": "sheen",
+        "value": "linear-gradient(105deg, transparent 34%, rgba(255,143,199,0.38) 43%, rgba(255,211,110,0.4) 48%, rgba(142,240,200,0.4) 53%, rgba(140,207,255,0.38) 58%, transparent 66%) at background-size 300% 100%",
+        "purpose": "The band sweeping across the row being sent."
+      },
+      {
+        "name": "peel",
+        "value": "linear-gradient(225deg, var(--ground) 50%, #fff3fa 50%, #eaf9ff 78%, #f1e8ff)",
+        "purpose": "The 30px peeled corner of the sending row: backing colour, then the pale back of the sticker (same in both themes)."
+      },
+      {
+        "name": "print",
+        "value": "56px SVG tile of a four-point star, two dots and a heart at rgba(156,120,230,0.16); night rgba(198,164,255,0.10)",
+        "purpose": "The printed backing-paper texture under the page and the sticker sheet."
+      },
+      {
+        "name": "glitter",
+        "value": "seven radial-gradient flecks (2px and 1.6px) in pink, mint, lilac, sky and butter, pinned to the left, right and bottom margins",
+        "purpose": "Fixed body::before layer, z-index -1, never behind text."
+      }
+    ],
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 2px 0 rgba(42, 33, 80, 0.06), 0 12px 26px -16px rgba(42, 33, 80, 0.3)",
+        "night": "0 2px 0 rgba(0, 0, 0, 0.25), 0 14px 28px -16px rgba(0, 0, 0, 0.7)",
+        "purpose": "Panels, dialogs, skip link."
+      },
+      {
+        "name": "shadow",
+        "value": "0 1px 0 rgba(42, 33, 80, 0.05), 0 2px 4px -1px rgba(42, 33, 80, 0.16)",
+        "night": "0 1px 0 rgba(0, 0, 0, 0.25), 0 2px 5px -1px rgba(0, 0, 0, 0.5)",
+        "purpose": "Button hover, History batch cards."
+      },
+      {
+        "name": "sticker-contact",
+        "value": "0 2px 3px -2px rgba(42, 33, 80, 0.28)",
+        "purpose": "Every sticker row on the sheet."
+      },
+      {
+        "name": "die-cut",
+        "value": "drop-shadow(0 1px 1.4px rgba(42, 33, 80, 0.4))",
+        "purpose": "Filled status marks (filter)."
+      },
+      {
+        "name": "peel",
+        "value": "drop-shadow(-2px 2px 2px rgba(42, 33, 80, 0.28))",
+        "purpose": "The peeled corner of the sending row (filter)."
+      },
+      {
+        "name": "addbar-phone",
+        "value": "0 -8px 24px -12px rgba(42, 33, 80, 0.35)",
+        "purpose": "The fixed Add bar on phones."
+      }
+    ],
+    "focus": {
+      "value": "3px solid var(--focus), offset 2px, radius 8px",
+      "purpose": "Every :focus-visible element."
+    },
+    "motion": [
+      {
+        "name": "press",
+        "value": "transform 120ms ease-out, box-shadow 120ms ease-out",
+        "purpose": "Buttons rise 1px on hover, settle on press."
+      },
+      {
+        "name": "budget-fill",
+        "value": "width 200ms ease-out",
+        "purpose": "Budget and progress fills."
+      },
+      {
+        "name": "settle",
+        "value": "220ms steps(2, end) both; from scale(1.35) rotate(-14deg) to none",
+        "purpose": "A sticker landing on its row when a result arrives: two short steps."
+      },
+      {
+        "name": "pulse",
+        "value": "900ms ease-in-out infinite alternate; scale(0.85) to scale(1.1)",
+        "purpose": "The sending dot mark."
+      },
+      {
+        "name": "sheen",
+        "value": "1.4s ease-in-out infinite; background-position 120% to -20%",
+        "purpose": "The band across the row being sent."
+      },
+      {
+        "name": "spin",
+        "value": "900ms linear infinite",
+        "purpose": "Spinner while a magnet waits for its file list."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce -> every animation and transition 1ms, one iteration; sending sheen removed",
+        "purpose": "The foil edge and peeled corner remain as the still signal."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow-desktop",
+        "value": "max-width: 1180px",
+        "purpose": "Paste panel 320px; tags column folds into details; details grid two columns; Watching drops a column."
+      },
+      {
+        "name": "phone",
+        "value": "max-width: 860px",
+        "purpose": "Single column, 56px bar, collapsing paste slip, stacked sticker cards, fixed Add bar, 16px body."
+      },
+      {
+        "name": "no-hover",
+        "value": "hover: none",
+        "purpose": "Keyboard hints hidden."
+      }
+    ],
+    "stateSilhouettes": {
+      "would_add": "dashed open rounded square (slot)",
+      "added": "five-point star",
+      "saved": "heart",
+      "exists": "round sticker with tick cut out",
+      "queued": "cloud",
+      "sending": "small pulsing dot",
+      "downloading": "down arrow",
+      "failed": "sticker torn in two",
+      "invalid": "stub with zigzag torn foot, Bad Wash fill and Bad stroke",
+      "not_sent": "ticket stub with notched sides, open, dashed Warn outline",
+      "source": "src/qbfeed/web/static/app.js SHAPES and mark()"
+    }
+  },
+  "components": [
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The default button: white, die-edge border, rises 1px on hover.",
+      "html": "<button class=\"ds-btn\">Choose files</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:12px;cursor:pointer;border:1.5px solid #8f82b8;background:#fff;color:#2a2150;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-size:14px;white-space:nowrap;transition:transform 120ms ease-out,box-shadow 120ms ease-out}.ds-btn:hover{box-shadow:0 1px 0 rgba(42,33,80,.05),0 2px 4px -1px rgba(42,33,80,.16);transform:translateY(-1px)}.ds-btn:active{transform:translateY(0);box-shadow:none}.ds-btn:focus-visible{outline:3px solid #6d4ad6;outline-offset:2px}.ds-btn:disabled{opacity:.5;cursor:not-allowed}"
+    },
+    {
+      "name": "Primary Add Button",
+      "kind": "button",
+      "refersTo": "button-add",
+      "description": "Ink fill with a 2px holographic rim; the Add button at the foot of the sheet.",
+      "html": "<button class=\"ds-btn ds-add\">Add <kbd class=\"ds-kbd\">⇧⌘↵</kbd></button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:12px;cursor:pointer;border:1.5px solid #8f82b8;background:#fff;color:#2a2150;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-size:14px;white-space:nowrap;transition:transform 120ms ease-out,box-shadow 120ms ease-out}.ds-btn:hover{box-shadow:0 1px 0 rgba(42,33,80,.05),0 2px 4px -1px rgba(42,33,80,.16);transform:translateY(-1px)}.ds-btn:active{transform:translateY(0);box-shadow:none}.ds-btn:focus-visible{outline:3px solid #6d4ad6;outline-offset:2px}.ds-btn:disabled{opacity:.5;cursor:not-allowed}.ds-kbd{display:inline-block;min-width:22px;padding:1px 6px;border-radius:7px;text-align:center;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-size:11.5px;line-height:18px;background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.28);color:#fff}.ds-add{min-height:48px;padding:0 22px;border-radius:14px;font-size:15px;border:2px solid transparent;color:#fff;background:linear-gradient(#2a2150,#2a2150) padding-box,conic-gradient(from 210deg,#ff8fc7,#ffd36e,#8ef0c8,#8ccfff,#c6a4ff,#ff8fc7) border-box}"
+    },
+    {
+      "name": "Find Button",
+      "kind": "button",
+      "refersTo": "button-find",
+      "description": "White with a 2px ink border; submits the paste.",
+      "html": "<button class=\"ds-btn ds-find\">Find</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:12px;cursor:pointer;border:1.5px solid #8f82b8;background:#fff;color:#2a2150;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-size:14px;white-space:nowrap;transition:transform 120ms ease-out,box-shadow 120ms ease-out}.ds-btn:hover{box-shadow:0 1px 0 rgba(42,33,80,.05),0 2px 4px -1px rgba(42,33,80,.16);transform:translateY(-1px)}.ds-btn:active{transform:translateY(0);box-shadow:none}.ds-btn:focus-visible{outline:3px solid #6d4ad6;outline-offset:2px}.ds-btn:disabled{opacity:.5;cursor:not-allowed}.ds-find{min-height:46px;border-radius:14px;border:2px solid #2a2150;font-size:15px}"
+    },
+    {
+      "name": "Filter Chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Pill filters with counts; the selected one is ink-filled.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-on\">All <span class=\"ds-n\">3</span></button><button class=\"ds-chip\">Would add <span class=\"ds-n\">3</span></button><button class=\"ds-chip\">Problems <span class=\"ds-n\">0</span></button></div>",
+      "css": ".ds-chips{display:flex;gap:8px;flex-wrap:wrap} .ds-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:999px;border:1.5px solid #e6ddf7;background:#fff;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-size:13px;cursor:pointer;color:#2a2150} .ds-chip .ds-n{color:#544a7a} .ds-chip.ds-on{background:#2a2150;border-color:#2a2150;color:#fff} .ds-chip.ds-on .ds-n{color:#fff;opacity:.8} .ds-chip:hover:not(.ds-on){border-color:#8f82b8} .ds-chip:focus-visible{outline:3px solid #6d4ad6;outline-offset:2px}"
+    },
+    {
+      "name": "Holographic Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "White glossy card with a 2px conic foil ring and the Lift shadow.",
+      "html": "<section class=\"ds-panel\"><h2 class=\"ds-h2\">Paste anything with links in it</h2><p class=\"ds-hint\">JSON, CSV, RSS, Markdown, a chat message…</p></section>",
+      "css": ".ds-panel{font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;color:#2a2150;padding:22px 24px;border:2px solid transparent;border-radius:20px;background:linear-gradient(#fff,#fff) padding-box,conic-gradient(from 210deg,#ff8fc7,#ffd36e,#8ef0c8,#8ccfff,#c6a4ff,#ff8fc7) border-box;box-shadow:0 2px 0 rgba(42,33,80,.06),0 12px 26px -16px rgba(42,33,80,.3)} .ds-h2{margin:0;font-size:20px;font-weight:800;line-height:1.25;letter-spacing:-.01em} .ds-hint{margin:4px 0 0;font-size:13px;color:#655c8a}"
+    },
+    {
+      "name": "Status Stamps",
+      "kind": "custom",
+      "refersTo": "status-stamp",
+      "description": "Foil sticker marks with a white die-cut border, one silhouette per state, beside the word.",
+      "html": "<svg width=\"0\" height=\"0\" style=\"position:absolute\"><defs><linearGradient id=\"ds-foil\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ff8fc7\"/><stop offset=\".28\" stop-color=\"#ffd36e\"/><stop offset=\".52\" stop-color=\"#8ef0c8\"/><stop offset=\".76\" stop-color=\"#8ccfff\"/><stop offset=\"1\" stop-color=\"#c6a4ff\"/></linearGradient></defs></svg><div class=\"ds-stamps\"><span class=\"ds-stamp\"><svg class=\"ds-mark ds-open\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M4.6 2.4h6.8a2.2 2.2 0 0 1 2.2 2.2v6.8a2.2 2.2 0 0 1-2.2 2.2H4.6a2.2 2.2 0 0 1-2.2-2.2V4.6a2.2 2.2 0 0 1 2.2-2.2z\"/></svg>Would add</span><span class=\"ds-stamp\"><svg class=\"ds-mark\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z\"/></svg>Sending</span><span class=\"ds-stamp\"><svg class=\"ds-mark\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8 1.2l2 4.2 4.6.6-3.4 3.2.9 4.6L8 11.6l-4.1 2.2.9-4.6L1.4 6l4.6-.6z\"/></svg>Added · 02:33 AM</span><span class=\"ds-stamp ds-bad\"><svg class=\"ds-mark\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M1.6 3h5.7l-1 2.4 1.4 2.1-1.4 2.4 1.2 2.1-.6 2.4H1.6zM9.6 2.4h4.9v10.9H9.5l.8-2.4-1.3-2 1.4-2.5-1.5-2.1z\"/></svg>Failed</span></div>",
+      "css": ".ds-mark{width:26px;height:26px;flex:none;overflow:visible;filter:drop-shadow(0 1px 1.4px rgba(42,33,80,.4))} .ds-mark path{fill:url(#ds-foil);stroke:#fff;stroke-width:2.1;stroke-linejoin:round;paint-order:stroke} .ds-mark.ds-open{filter:none} .ds-mark.ds-open path{fill:#fff;stroke:#2a2150;stroke-width:1.3;stroke-dasharray:2.6 1.8} .ds-stamps{display:flex;flex-wrap:wrap;gap:10px 18px;background:#f3edff;padding:14px;border-radius:12px} .ds-stamp{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:800;font-size:12px;line-height:1.1;letter-spacing:.06em;text-transform:uppercase;color:#2a2150} .ds-stamp.ds-bad{color:#9b1c4f}"
+    },
+    {
+      "name": "Sticker Row",
+      "kind": "custom",
+      "refersTo": "sticker-row",
+      "description": "A found item as a white die-cut sticker: tick, name and meta, size with foil ramp, category pill, status stamp.",
+      "html": "<svg width=\"0\" height=\"0\" style=\"position:absolute\"><defs><linearGradient id=\"ds-foil\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ff8fc7\"/><stop offset=\".28\" stop-color=\"#ffd36e\"/><stop offset=\".52\" stop-color=\"#8ef0c8\"/><stop offset=\".76\" stop-color=\"#8ccfff\"/><stop offset=\"1\" stop-color=\"#c6a4ff\"/></linearGradient></defs></svg><div class=\"ds-sheet\"><div class=\"ds-row\" tabindex=\"0\"><input type=\"checkbox\" checked aria-label=\"Tick\"><div><div class=\"ds-name\">Big Buck Bunny</div><div class=\"ds-meta\">magnet · line 1 · <u>Show source</u></div></div><div class=\"ds-size\">276 MiB <span class=\"ds-ramp\" style=\"width:30px\"></span></div><span class=\"ds-cat\">Films</span><span class=\"ds-stamp\"><svg class=\"ds-mark ds-open\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M4.6 2.4h6.8a2.2 2.2 0 0 1 2.2 2.2v6.8a2.2 2.2 0 0 1-2.2 2.2H4.6a2.2 2.2 0 0 1-2.2-2.2V4.6a2.2 2.2 0 0 1 2.2-2.2z\"/></svg>Would add</span></div></div>",
+      "css": ".ds-mark{width:26px;height:26px;flex:none;overflow:visible;filter:drop-shadow(0 1px 1.4px rgba(42,33,80,.4))} .ds-mark path{fill:url(#ds-foil);stroke:#fff;stroke-width:2.1;stroke-linejoin:round;paint-order:stroke} .ds-mark.ds-open{filter:none} .ds-mark.ds-open path{fill:#fff;stroke:#2a2150;stroke-width:1.3;stroke-dasharray:2.6 1.8} .ds-sheet{background:#f3edff;padding:10px 14px;border-radius:12px} .ds-row{display:grid;grid-template-columns:28px minmax(0,1fr) 110px 110px auto;align-items:center;gap:12px;padding:10px 12px;background:#fff;border:1px solid #e6ddf7;border-radius:12px;box-shadow:0 2px 3px -2px rgba(42,33,80,.28);font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;color:#2a2150;font-size:15px} .ds-row:hover{background:#fbf8ff} .ds-row:focus-visible{outline:none;background:#efe7ff;border-color:#6d4ad6} .ds-row input{width:20px;height:20px;accent-color:#6d4ad6} .ds-name{font-weight:800} .ds-meta{font-size:13px;color:#544a7a} .ds-size{display:flex;align-items:center;gap:8px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap} .ds-ramp{display:inline-block;height:6px;border-radius:3px;background:linear-gradient(110deg,#ff8fc7,#ffd36e 28%,#8ef0c8 52%,#8ccfff 76%,#c6a4ff)} .ds-cat{display:inline-block;padding:3px 12px;border-radius:999px;background:#ffe0ef;font-weight:700;font-size:14px} .ds-stamp{display:inline-flex;align-items:center;gap:7px;font-weight:800;font-size:12px;letter-spacing:.06em;text-transform:uppercase}"
+    },
+    {
+      "name": "Sending Row (signature)",
+      "kind": "custom",
+      "refersTo": "sticker-row",
+      "description": "The sticker being placed: 3px foil edge, sweeping sheen, peeled corner; the only row with the full rainbow.",
+      "html": "<svg width=\"0\" height=\"0\" style=\"position:absolute\"><defs><linearGradient id=\"ds-foil\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ff8fc7\"/><stop offset=\".28\" stop-color=\"#ffd36e\"/><stop offset=\".52\" stop-color=\"#8ef0c8\"/><stop offset=\".76\" stop-color=\"#8ccfff\"/><stop offset=\"1\" stop-color=\"#c6a4ff\"/></linearGradient></defs></svg><div class=\"ds-sheet\"><div class=\"ds-row ds-sending\"><div><div class=\"ds-name\">Sintel</div><div class=\"ds-meta\">magnet · line 2</div></div><span class=\"ds-stamp\"><svg class=\"ds-mark\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z\"/></svg>Sending</span></div></div>",
+      "css": ".ds-mark{width:26px;height:26px;flex:none;overflow:visible;filter:drop-shadow(0 1px 1.4px rgba(42,33,80,.4))} .ds-mark path{fill:url(#ds-foil);stroke:#fff;stroke-width:2.1;stroke-linejoin:round;paint-order:stroke} .ds-mark.ds-open{filter:none} .ds-mark.ds-open path{fill:#fff;stroke:#2a2150;stroke-width:1.3;stroke-dasharray:2.6 1.8} .ds-sheet{background:#f7f2ff;padding:14px;border-radius:12px} .ds-row{position:relative;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;color:#2a2150;font-size:15px} .ds-name{font-weight:800} .ds-meta{font-size:13px;color:#544a7a} .ds-stamp{display:inline-flex;align-items:center;gap:7px;font-weight:800;font-size:12px;letter-spacing:.06em;text-transform:uppercase} .ds-stamp .ds-mark{animation:ds-pulse 900ms ease-in-out infinite alternate} .ds-sending{border:3px solid transparent;background:linear-gradient(105deg,transparent 34%,rgba(255,143,199,.38) 43%,rgba(255,211,110,.4) 48%,rgba(142,240,200,.4) 53%,rgba(140,207,255,.38) 58%,transparent 66%) padding-box,linear-gradient(#fff,#fff) padding-box,linear-gradient(110deg,#ff8fc7,#ffd36e 28%,#8ef0c8 52%,#8ccfff 76%,#c6a4ff) border-box;background-size:300% 100%,auto,auto;animation:ds-sheen 1.4s ease-in-out infinite} .ds-sending::after{content:'';position:absolute;top:-3px;right:-3px;width:30px;height:30px;border-radius:0 12px 0 16px;background:linear-gradient(225deg,#f7f2ff 50%,#fff3fa 50%,#eaf9ff 78%,#f1e8ff);filter:drop-shadow(-2px 2px 2px rgba(42,33,80,.28))} @keyframes ds-sheen{from{background-position:120% 0,0 0,0 0}to{background-position:-20% 0,0 0,0 0}} @keyframes ds-pulse{from{transform:scale(.85)}to{transform:scale(1.1)}} @media (prefers-reduced-motion:reduce){.ds-sending,.ds-stamp .ds-mark{animation:none}}"
+    },
+    {
+      "name": "Add Bar",
+      "kind": "custom",
+      "refersTo": "addbar",
+      "description": "Budget sentence over a foil track, Add stopped, and the Add button, pinned to the foot of the sheet.",
+      "html": "<div class=\"ds-addbar\"><div><p class=\"ds-budget\"><b>1.2 GiB</b> of <b>412 GiB</b> free</p><div class=\"ds-track\"><div class=\"ds-fill\" style=\"width:18%\"></div></div></div><label class=\"ds-check\"><input type=\"checkbox\"> Add stopped</label><button class=\"ds-btn ds-add\">Add</button></div>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:12px;cursor:pointer;border:1.5px solid #8f82b8;background:#fff;color:#2a2150;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-size:14px;white-space:nowrap;transition:transform 120ms ease-out,box-shadow 120ms ease-out}.ds-btn:hover{box-shadow:0 1px 0 rgba(42,33,80,.05),0 2px 4px -1px rgba(42,33,80,.16);transform:translateY(-1px)}.ds-btn:active{transform:translateY(0);box-shadow:none}.ds-btn:focus-visible{outline:3px solid #6d4ad6;outline-offset:2px}.ds-btn:disabled{opacity:.5;cursor:not-allowed} .ds-addbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px 20px;padding:14px 24px 16px;border-top:1px solid #e6ddf7;background:#fff;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;color:#2a2150} .ds-budget{margin:0;font-size:14px;color:#544a7a} .ds-budget b{color:#2a2150;font-weight:800} .ds-track{height:6px;border-radius:3px;background:#e6ddf7;margin-top:8px;overflow:hidden;max-width:420px} .ds-fill{height:100%;border-radius:3px;background:linear-gradient(110deg,#ff8fc7,#ffd36e 28%,#8ef0c8 52%,#8ccfff 76%,#c6a4ff);transition:width 200ms ease-out} .ds-check{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700} .ds-check input{width:20px;height:20px;accent-color:#6d4ad6} .ds-add{min-height:48px;padding:0 22px;border-radius:14px;font-size:15px;border:2px solid transparent;color:#fff;background:linear-gradient(#2a2150,#2a2150) padding-box,conic-gradient(from 210deg,#ff8fc7,#ffd36e,#8ef0c8,#8ccfff,#c6a4ff,#ff8fc7) border-box}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "top-bar",
+      "description": "Top-bar tabs; the current one in ink with a 4px foil underline.",
+      "html": "<nav class=\"ds-tabs\"><a href=\"#\" aria-current=\"page\">Add</a><a href=\"#\">Watching <span class=\"ds-count\">2</span></a><a href=\"#\">History</a><a href=\"#\">Settings</a></nav>",
+      "css": ".ds-tabs{display:flex;gap:6px;height:64px;background:#fff;border-bottom:1px solid #e6ddf7;padding:0 12px;font-family:Nunito,ui-rounded,system-ui,-apple-system,'Segoe UI',sans-serif;} .ds-tabs a{position:relative;display:flex;align-items:center;gap:7px;padding:0 12px;color:#544a7a;font-weight:700;font-size:15px;text-decoration:none} .ds-tabs a:hover,.ds-tabs a[aria-current=page]{color:#2a2150} .ds-tabs a:focus-visible{outline:3px solid #6d4ad6;outline-offset:2px;border-radius:8px} .ds-tabs a[aria-current=page]::after{content:'';position:absolute;left:6px;right:6px;bottom:0;height:4px;border-radius:4px 4px 0 0;background:linear-gradient(110deg,#ff8fc7,#ffd36e 28%,#8ef0c8 52%,#8ccfff 76%,#c6a4ff)} .ds-count{font-size:12px;font-weight:800;line-height:20px;padding:0 7px;border-radius:10px;background:#efe7ff;color:#2a2150}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Holographic Sticker Sheet",
+    "overview": "A batch is a sheet of holographic unicorn stickers. Everything qbfeed finds in the pasted text becomes a white die-cut sticker on lilac backing paper, and adding a batch places each sticker with a foil shine. The world is the owner's pinned \"unicorn rainbow road\" look, rendered as stickers rather than as neon: pastel foil is a material with an edge, a sheen and a peel, not a background wash.\n\nThe foil is one five-hue gradient (pink, butter, mint, sky, lilac) and it is spent narrowly: as the 2px ring around every panel and dialog, the underline of the current tab, the size ramp, the budget and progress fills, the status marks, and, at full strength, only on the row being placed. Everything that carries words is ink on white gloss, so the sheet stays calm and legible at operating density. The same foil runs unchanged on the night-lilac backing in dark mode.\n\nThe world refuses the category default (a grey torrent table with blue badges, anything that reads as qBittorrent) and the predictable opposite (a dark neon dashboard). It is independent of qBittorrent's identity by construction.",
+    "keyCharacteristics": [
+      "Lilac backing sheet with a faint printed field of stars, dots and hearts; glitter flecks only in the page margins.",
+      "White glossy panels with a 2px holographic ring edge and a soft lift.",
+      "Every found item is a die-cut sticker row with the same anatomy whatever its state.",
+      "Status is a foil sticker with a white die-cut border, one silhouette per state, always beside its word.",
+      "One rounded family, Nunito, for every label, number and heading; tabular numerals.",
+      "The full rainbow appears on one row at a time: the one being sent."
+    ],
+    "rules": [
+      {
+        "name": "The One Foil Rule",
+        "body": "There is one foil: five hues, one order, one set of stops. It is the panel ring, the tab underline, the size ramp, the budget and progress fill, the status marks and the sending edge. Never add a sixth hue, re-order the stops, or introduce a second gradient.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Carries Words Rule",
+        "body": "Text is ink, muted or hint violet, or a status colour, never a foil hue on white. The pastels are for edges, marks and fills only.",
+        "section": "colors"
+      },
+      {
+        "name": "The Rainbow On One Row Rule",
+        "body": "The full foil edge and sheen belong to the row being sent, and to no other row at the same time.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Rounded Voice Rule",
+        "body": "Every label, number and heading is Nunito. Monospace is reserved for text the user pasted or a path they type; it never labels the interface.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper Depth Rule",
+        "body": "Shadows are short and violet-tinted (ink at low alpha, black in dark). A panel lifts at most the Lift shadow; there are no floating cards and no glow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One Silhouette Per State Rule",
+        "body": "Each state has its own shape, and the shape always travels with its word. Colour is never the only carrier.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Nothing Disappears Rule",
+        "body": "A row keeps one anatomy whatever its state. A status change restyles its own row in place; a failed or stopped row keeps its torn sticker where it was.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** keep the five foil hues in one order (pink, butter, mint, sky, lilac) and use the shared `--foil`, `--ring` and `#foil` sources for every rim, ramp, fill and mark.",
+      "**Do** give every panel and dialog the 2px foil ring over white with the Lift shadow and a 20px radius.",
+      "**Do** put every status in its sticker silhouette beside its word, using the shapes in this file; a new state gets a new silhouette.",
+      "**Do** keep text in ink, muted or hint violet, with Bad, Warn and Good for status words only.",
+      "**Do** use Nunito for every interface word and tabular numerals for every number.",
+      "**Do** restyle a row in place when its state changes and keep failed and not-sent rows on the sheet.",
+      "**Do** keep glitter flecks in the outer margins of the page, never behind text.",
+      "**Do** keep Add reachable: pinned to the found panel on desktop, fixed to the bottom with the safe-area inset on phones.",
+      "**Do** honour reduced motion: animations collapse to a single 1ms frame and the sending sheen stops; the foil edge and peel stay as the still signal."
+    ],
+    "donts": [
+      "**Don't** make anything look like qBittorrent: no grey torrent table, no blue status badges, no use of its logo or identity.",
+      "**Don't** turn the world into a dark neon dashboard; dark mode is night-lilac paper with the same pastel foil.",
+      "**Don't** set text in a foil pastel on white, or fill a text-bearing surface opaquely with the foil.",
+      "**Don't** show the full foil edge and sheen on more than the one row being sent.",
+      "**Don't** add a second display face or use monospace for interface labels.",
+      "**Don't** remove, hide or reorder a row because it failed or was stopped.",
+      "**Don't** use colour alone for state; the word and the silhouette always come with it."
+    ]
+  }
+}
