@@ -1,0 +1,96 @@
+"""Just enough bencode to identify a .torrent file.
+
+The reader is bounded: it checks every length against the buffer and limits
+nesting, so a hostile file raises ``ValueError`` instead of exhausting memory
+or the stack.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+
+MAX_DEPTH = 64
+
+
+@dataclass(frozen=True)
+class TorrentInfo:
+    info_hash: str | None
+    name: str | None
+
+
+def _decode(data: bytes, i: int, depth: int) -> tuple[object, int]:
+    if depth > MAX_DEPTH:
+        raise ValueError("bencode nested too deeply")
+    if i >= len(data):
+        raise ValueError("unexpected end of data")
+    lead = data[i : i + 1]
+    if lead == b"i":
+        end = data.find(b"e", i + 1)
+        if end < 0:
+            raise ValueError("unterminated integer")
+        return int(data[i + 1 : end]), end + 1
+    if lead == b"l":
+        i += 1
+        items = []
+        while data[i : i + 1] != b"e":
+            value, i = _decode(data, i, depth + 1)
+            items.append(value)
+        return items, i + 1
+    if lead == b"d":
+        i += 1
+        mapping = {}
+        while data[i : i + 1] != b"e":
+            key, i = _decode(data, i, depth + 1)
+            if not isinstance(key, bytes):
+                raise ValueError("dictionary key is not a string")
+            mapping[key], i = _decode(data, i, depth + 1)
+        return mapping, i + 1
+    if lead.isdigit():
+        colon = data.find(b":", i)
+        if colon < 0 or colon - i > 10:
+            raise ValueError("bad string length")
+        length = int(data[i:colon])
+        start = colon + 1
+        if start + length > len(data):
+            raise ValueError("string runs past end of data")
+        return data[start : start + length], start + length
+    raise ValueError(f"unexpected byte {lead!r} at offset {i}")
+
+
+def torrent_info(data: bytes) -> TorrentInfo:
+    """Return the v1 info hash and name of a .torrent file.
+
+    Raises ``ValueError`` when ``data`` is not a torrent. Pure v2 torrents have
+    no SHA-1 info hash, so ``info_hash`` is None for them.
+    """
+    if data[:1] != b"d":
+        raise ValueError("not a bencoded dictionary")
+    i = 1
+    info_span: tuple[int, int] | None = None
+    info: object = None
+    try:
+        while data[i : i + 1] != b"e":
+            key, i = _decode(data, i, 1)
+            start = i
+            value, i = _decode(data, i, 1)
+            if key == b"info":
+                info_span, info = (start, i), value
+    except RecursionError as exc:  # pragma: no cover - guarded by MAX_DEPTH
+        raise ValueError("bencode nested too deeply") from exc
+    if not isinstance(info, dict) or info_span is None:
+        raise ValueError("torrent has no info dictionary")
+    raw_name = info.get(b"name.utf-8") or info.get(b"name")
+    name = raw_name.decode("utf-8", "replace") if isinstance(raw_name, bytes) else None
+    info_hash = None
+    if b"pieces" in info:
+        info_hash = hashlib.sha1(data[info_span[0] : info_span[1]]).hexdigest()
+    return TorrentInfo(info_hash=info_hash, name=name)
+
+
+def is_torrent(data: bytes) -> bool:
+    try:
+        torrent_info(data)
+    except ValueError:
+        return False
+    return True
