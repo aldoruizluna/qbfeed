@@ -75,6 +75,7 @@
         <p class="note" id="defaults-note"></p>
       </fieldset>
       <button class="btn find" type="submit" id="find"><span class="label">Find</span> <kbd class="k-enter">⌘↵</kbd></button>
+      <button type="button" class="link" id="paste-back" hidden>Back to the list</button>
       <div class="slip" id="slip" hidden></div>
     </form>
 
@@ -110,7 +111,8 @@
             <label class="sr-only" for="bulk-cat">Category for the ticked torrents</label>
             <select id="bulk-cat"></select>
             <label class="sr-only" for="bulk-tags">Tags for the ticked torrents</label>
-            <input id="bulk-tags" list="tag-list" placeholder="Tags…" autocomplete="off">
+            <input id="bulk-tags" list="tag-list" placeholder="Add tags…" autocomplete="off">
+            <button type="button" class="link" id="bulk-clear-tags">Clear tags</button>
             <label class="sr-only" for="bulk-save">Save path for the ticked torrents</label>
             <input id="bulk-save" class="mono" list="path-list" placeholder="Save path…" autocomplete="off">
           </span>
@@ -275,7 +277,7 @@
 
 <dialog id="keys" aria-labelledby="keys-title">
   <form method="dialog">
-    <h2 id="keys-title" tabindex="-1" autofocus>Keys</h2>
+    <div class="dialog-head"><h2 id="keys-title" tabindex="-1" autofocus>Keys</h2><button class="x" value="close" aria-label="Close"></button></div>
     <dl class="keys">
       <dt><kbd class="k-enter">⌘↵</kbd></dt><dd>Find what is in the pasted text</dd>
       <dt><kbd class="k-add">⇧⌘↵</kbd></dt><dd>Add the ticked rows</dd>

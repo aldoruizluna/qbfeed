@@ -271,7 +271,7 @@ function breakable(text) {
 function nameParts(label) {
   // Long names keep their end in view (episode, version, extension); the middle gives way.
   const text = String(label);
-  if (text.length <= 44) return [h("span", { class: "head", text })];
+  if (text.length <= 24) return [h("span", { class: "head", text })];
   const window = text.slice(-20, -5);
   let sep = -1;
   for (const found of window.matchAll(/[._\- ([]/g)) sep = found.index;
@@ -405,7 +405,7 @@ function categoryOptions(current, { keep, asFound } = {}) {
   if (current && !current.startsWith("@")) names.add(current);
   return [
     keep ? h("option", { value: "@keep", text: keep }) : null,
-    asFound ? h("option", { value: "@input", text: "As found" }) : null,
+    asFound ? h("option", { value: "@input", text: "As found in the input" }) : null,
     h("option", { value: "", text: "No category" }),
     ...[...names].sort((a, b) => a.localeCompare(b)).map((n) => h("option", { value: n, text: n })),
     h("option", { value: "@new", text: "New category…" }),
@@ -524,6 +524,7 @@ function route() {
   }
   document.title = view === "add" ? "qbfeed" : `${view[0].toUpperCase()}${view.slice(1)} · qbfeed`;
   clearInterval(state.watchTimer);
+  settleNotice();
   if (view === "watching") { renderWatch(); state.watchTimer = setInterval(renderWatch, 2000); }
   if (view === "history") renderHistory();
   if (view === "settings") renderSettings();
@@ -702,6 +703,8 @@ function fold(on) {
   $(".view-add").classList.toggle("folded", on && Boolean(state.batch));
   $("#paste-edit").hidden = !(on && state.batch);
   $("#paste-new").hidden = !(on && state.batch);
+  $("#paste-back").hidden = on || !state.batch;
+  if (state.batch && !on) setText($("#paste-back"), `Back to the list (${plural(chosenItems().filter(editable).length, "row", "rows")} ticked)`);
   $("#defaults-note").textContent = state.batch && !on
     ? "These apply at the next Find. To change rows already found, tick them and use the bar above the list." : "";
 }
@@ -767,7 +770,8 @@ function mergeRows(rows, all = false) {
 /* ---------- the found list ---------- */
 
 function editable(item) {
-  return item.status === "would_add" || item.status === "held";
+  // Not added yet, held, stopped before it was sent, or refused: all can be sent (again).
+  return ["would_add", "held", "not_sent", "failed"].includes(item.status);
 }
 
 function problemOf(item) { return item.problem || item.clientProblem || ""; }
@@ -868,10 +872,14 @@ function renderHead() {
   // The bar stays put while rows are ticked and unticked, so nothing under the pointer moves.
   const ticked = chosenItems().filter((i) => editable(i) && i.kind !== "download");
   const torrentRows = items.filter((i) => editable(i) && i.kind !== "download").length;
-  $("#bulk").hidden = state.adding || torrentRows < 2;
+  $("#bulk").hidden = torrentRows < 2 && !state.adding;
   $("#bulk").classList.toggle("idle", !ticked.length);
-  setText($("#bulk-count"), ticked.length ? `For the ${plural(ticked.length, "ticked torrent", "ticked torrents")}` : "No torrent ticked");
-  for (const control of $$("#bulk select, #bulk input")) control.disabled = !ticked.length;
+  const shown = new Set(visibleItems().map((i) => i.id));
+  const hiddenTicked = ticked.filter((i) => !shown.has(i.id)).length;
+  setText($("#bulk-count"), ticked.length
+    ? `For the ${plural(ticked.length, "ticked torrent", "ticked torrents")}${hiddenTicked ? ` (${hiddenTicked} not shown)` : ""}`
+    : "No torrent ticked");
+  for (const control of $$("#bulk select, #bulk input, #bulk-clear-tags")) control.disabled = !ticked.length || state.adding;
   const bulkCat = $("#bulk-cat");
   if (document.activeElement !== bulkCat && bulkCat.dataset.sig !== categoryNamesSignature()) {
     bulkCat.replaceChildren(...categoryOptions(null, { keep: "Category…" }));
@@ -912,6 +920,8 @@ function renderList() {
     th.setAttribute("aria-sort", state.sort.key === sortKey ? (state.sort.dir > 0 ? "ascending" : "descending") : "none");
   }
   const visible = visibleItems();
+  const kept = state.focusId ? visible.findIndex((i) => i.id === state.focusId) : -1;
+  if (kept >= 0) state.focus = kept; // the same row, wherever filtering put it
   state.focus = Math.min(Math.max(state.focus, 0), Math.max(visible.length - 1, 0));
   $("#rows").replaceChildren(...visible.flatMap((item, index) => renderRow(item, index)));
   const onlyFolded = !visible.length && state.filter === "all" && items.some(folded);
@@ -940,8 +950,10 @@ function kindText(item) {
 function filesLine(item) {
   if (!item.file_count) return null;
   const skipped = (editValue(item, "skip_files") || []).length;
-  return h("span", { class: "files-count",
-    text: skipped ? `${item.file_count - skipped} of ${plural(item.file_count, "file", "files")}` : plural(item.file_count, "file", "files") });
+  const text = skipped ? `${item.file_count - skipped} of ${plural(item.file_count, "file", "files")}` : plural(item.file_count, "file", "files");
+  if (!editable(item) || state.adding || item.kind === "download") return h("span", { class: "files-count", text });
+  return h("button", { type: "button", class: "files-count", text, "data-k": "files",
+    "aria-label": `${text}: choose which`, onclick: () => { if (state.openId !== item.id) toggleMore(item, true); } });
 }
 
 function sizeCell(item, label, tab) {
@@ -1023,15 +1035,20 @@ function renderRow(item, index) {
       }),
     }, categoryOptions(category));
     select.value = category;
-    categoryCell = h("td", { class: "c-cat", "data-label": "Category" }, select);
+    const ownPath = editValue(item, "save_path");
+    categoryCell = h("td", { class: "c-cat", "data-label": "Category" }, select,
+      ownPath ? h("span", { class: "to-path", title: ownPath }, "to ", breakable(folderLabel(ownPath, 18))) : null);
     tagsCell = h("td", { class: "c-tags" }, h("input", {
       class: "tags-input", list: "tag-list", value: (editValue(item, "tags") || []).join(", "), placeholder: "+ tag",
+      title: (editValue(item, "tags") || []).join(", ") || null,
       "aria-label": `Tags for ${label}`, autocomplete: "off", tabindex: tab, "data-k": "tags",
       onchange: (e) => setEdit(item, "tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean)),
     }));
   }
   const bad = ["failed", "invalid", "not_sent"].includes(shown) || Boolean(problem);
-  const detail = gone(problem) || (sending ? "" : item.detail);
+  let detail = gone(problem).trim() || (sending ? "" : item.detail);
+  if (!detail && item.status === "exists") detail = file ? "already in the download folder" : "already in qBittorrent";
+  if (item.status === "held" && off && !sending && !problem) detail = "not ticked: taken back out of qBittorrent at Add";
   const actions = rowActions(item, label, tab);
   const status = h("td", { class: "c-status" },
     stamp(shown, { stamped: item.stamped, lands: item.lands && !sending }),
@@ -1044,7 +1061,7 @@ function renderRow(item, index) {
       editable(item) ? (off ? "not ticked" : "ticked") : null,
       shown === "unticked" ? null : `${stampWord(shown)}${problem ? `: ${problem}` : ""}`]
       .filter(Boolean).join(", "),
-    onfocusin: () => { const at = visibleItems().indexOf(item); if (at >= 0 && state.focus !== at) { state.focus = at; markFocus(); } },
+    onfocusin: () => { const at = visibleItems().indexOf(item); state.focusId = item.id; if (at >= 0 && state.focus !== at) { state.focus = at; markFocus(); } },
   },
   h("td", { class: "c-inc", onclick: (e) => { if (e.target === e.currentTarget && include && !include.disabled) include.click(); } }, include),
   name, size, categoryCell, tagsCell, status);
@@ -1057,7 +1074,7 @@ function isGone(item) { return /the server answered (404|410)\b/.test(problemOf(
 
 function gone(problem) {
   // A link that is gone says so first; the server's own words follow.
-  return problem.replace(/^the server answered (404|410) ([^·]*)/, "the link is gone ($1 $2)");
+  return problem.replace(/the server answered (404|410) ([^·]*?)\s*(?=·|$)/, "the link is gone ($1 $2), so it can't be added ");
 }
 
 function rowActions(item, label, tab) {
@@ -1232,13 +1249,15 @@ async function toggleSource(item, button) {
 
 function renderAlready(onlyFolded) {
   const rows = state.filter === "all" ? state.batch.items.filter(folded) : [];
+  const shownThere = state.batch.items.filter((i) => i.status === "exists" && !folded(i) && !i.stamped).length;
   const box = $("#already");
   box.hidden = !rows.length;
   if (!rows.length) return;
   if (onlyFolded) box.open = true; // nothing else to show: the line opens itself
   const where = (i) => i.detail || (i.kind === "download" ? "already in the download folder" : "already in qBittorrent");
   put(box,
-    h("summary", {}, mark("exists"), ` Already there: ${countPhrase(rows)}. Nothing is sent for ${rows.length === 1 ? "it" : "them"}.`),
+    h("summary", {}, mark("exists"), ` Already there: ${countPhrase(rows)}. Nothing is sent for ${rows.length === 1 ? "it" : "them"}.`,
+      shownThere ? ` ${plural(shownThere, "more is", "more are")} in the list, found while reading.` : ""),
     h("ul", {}, rows.map((i) => h("li", {}, h("span", { class: "name-line", text: i.display_name }), h("span", { class: "hint", text: ` · ${where(i)}` })))),
     h("button", { type: "button", class: "link", text: "Show them as rows",
       onclick: () => { state.filter = "exists"; state.focus = 0; renderList(); } }));
@@ -1428,6 +1447,9 @@ function updateBudget() {
     if (parts.length) parts.push(h("br"));
     parts.push(h("b", { text: `${plural(files.length, "file", "files")}${known ? ` · ${formatSize(known)}` : ""}` }), ` to ${where}${room}`);
   }
+  const shownNow = new Set(visibleItems().map((i) => i.id));
+  const hidden = chosen.filter((i) => !shownNow.has(i.id) && !folded(i)).length;
+  if (hidden) parts.push(h("br"), h("span", { class: "muted", text: `${plural(hidden, "ticked row is", "ticked rows are")} not shown by the filter, and will be added too.` }));
   const unread = chosen.filter((i) => problemOf(i)).length;
   if (unread) {
     parts.push(h("br"), h("span", { class: "over", text: `${plural(unread, "ticked link", "ticked links")} could not be read (see Problems)` }));
@@ -1441,8 +1463,10 @@ function updateBudget() {
 
 async function addTorrents() {
   if (state.adding || !state.batch) return;
+  if (Date.now() - (state.reviewedAt || 0) < 700) return; // the same thumb, a moment ago, pressed Review
   if (!state.reviewed) {
     state.reviewed = true;
+    state.reviewedAt = Date.now();
     const first = $("#rows tr.row");
     if (first) { first.scrollIntoView({ block: "center" }); first.focus({ preventScroll: true }); }
     updateBudget();
@@ -1513,6 +1537,7 @@ async function addTorrents() {
     done += 1;
   }
   for (const item of notSent) {
+    state.selected.add(item.id); // ready to send again with one press of Add
     item.status = "not_sent";
     item.detail = item.detail || (failure ? "not sent: adding stopped at the problem above" : "stopped before it was sent");
     refreshRow(item);
@@ -1870,6 +1895,7 @@ function updateWatchRow(tr, t, index) {
 
 async function renderWatch() {
   if (document.visibilityState === "hidden") return;
+  if (state.view !== "watching") { clearInterval(state.watchTimer); state.watchTimer = null; return; }
   let data;
   try { data = await api("GET", "/api/watch"); } catch (error) {
     $("#watch-meta").textContent = `Can't reach qBittorrent: ${error.message}`;
@@ -1922,7 +1948,7 @@ function renderWatchBulk() {
   const torrents = state.watchRows.filter((t) => t.kind !== "download").length;
   $("#watch-bulk").hidden = torrents < 2 && $("#watch-notice").hidden;
   $("#watch-bulk").classList.toggle("idle", !ticked.length);
-  setText($("#watch-bulk-count"), ticked.length ? `${ticked.length} ticked` : "None ticked");
+  setText($("#watch-bulk-count"), ticked.length ? `For the ${ticked.length} ticked` : "None ticked");
   const stopped = ticked.filter(isStopped).length;
   $("#watch-start").disabled = !stopped;
   $("#watch-stop").disabled = !ticked.length || stopped === ticked.length;
@@ -1940,7 +1966,13 @@ function renderWatchBulk() {
   phoneAll.disabled = all.disabled;
 }
 
+function settleNotice() {
+  const box = $("#watch-notice");
+  if (!box.hidden && !box.querySelector(".btn")) { box.hidden = true; renderWatchBulk(); }
+}
+
 function tickWatch(hash, on) {
+  settleNotice();
   if (on) state.watchSelected.add(hash); else state.watchSelected.delete(hash);
   const tr = state.watchEls.get(hash);
   if (tr) {
@@ -1990,6 +2022,7 @@ function updateBadge() {
   const count = state.watchRows.length;
   badge.hidden = !count;
   badge.textContent = count ? String(count) : "";
+  badge.closest("a").setAttribute("aria-label", count ? `Watching, ${count}` : "Watching");
 }
 
 /* ---------- history ---------- */
@@ -2044,7 +2077,7 @@ function drawHistory() {
         h("td", {}, h("span", { class: "name" }, breakable(r.display_name || r.name || r.source))),
         h("td", { class: "num", text: formatSize(r.size) || "—" }),
         h("td", { text: r.kind === "download" ? "to the download folder" : (r.category || "—") }),
-        h("td", {}, stamp(r.status, { stamped: batch.finished }), r.detail ? h("span", { class: "detail", text: r.detail }) : null)))));
+        h("td", {}, stamp(r.status, { stamped: batch.finished }), r.detail ? h("span", { class: "detail", text: gone(r.detail).trim() }) : null)))));
     const toggleButton = h("button", { type: "button", class: "link", "aria-expanded": "false", text: "Show list", "aria-label": `Show list: ${preview}, ${at}`,
       onclick: (e) => {
         details.hidden = !details.hidden;
@@ -2179,7 +2212,8 @@ function fillSettingsForm() {
   const flag = ["--download-dir", "QBFEED_DOWNLOAD_DIR"].includes(dl().from) ? dl().from : "";
   $("#s-dir").value = dl().from === "config" ? dl().dir || "" : "";
   $("#s-dir").placeholder = "default: ~/Downloads";
-  $("#s-dir-note").textContent = flag ? `This run uses the folder given by ${flag}; leave this empty to keep the file's own folder.` : "";
+  $("#s-dir").placeholder = `in use: ${dl().dir || "~/Downloads"}`;
+  $("#s-dir-note").textContent = flag ? `${flag} chose this folder for this run. Leave this empty to keep using it.` : "";
   delete $("#s-dir").dataset.edited;
 }
 
@@ -2364,12 +2398,14 @@ function applyBulk(field, value) {
   let count = 0;
   for (const item of chosenItems()) {
     if (!editable(item) || item.kind === "download") continue;
-    setEdit(item, field, value);
+    // Tags are added to what the input gave a row (qBittorrent's "Add tags"); only Clear empties them.
+    const next = field === "tags" && value.length ? [...new Set([...(editValue(item, "tags") || []), ...value])] : value;
+    setEdit(item, field, next);
     count += 1;
   }
   if (field === "save_path") rememberPath(value);
   let what;
-  if (field === "tags") what = value.length ? `Tags ${value.join(", ")}` : "No tags";
+  if (field === "tags") what = value.length ? `Tags ${value.join(", ")} added` : "Tags cleared";
   else if (field === "category") what = value ? `Category ${value}` : "No category";
   else what = value ? `Save path ${shortPath(value, 30)}` : "qBittorrent's save path";
   state.bulkDone = `${what} set on ${plural(count, "torrent", "torrents")}.`;
@@ -2399,6 +2435,8 @@ function start() {
   }
   $("#paste-edit").addEventListener("click", expandPaste);
   $("#paste-new").addEventListener("click", newPaste);
+  $("#paste-back").addEventListener("click", () => { fold(true); $("#list-title").focus(); });
+  $("#bulk-clear-tags").addEventListener("click", () => applyBulk("tags", []));
   $("#add").addEventListener("click", addTorrents);
   $("#stop").addEventListener("click", stopEverything);
   $("#paused-all").addEventListener("change", updateBudget);
@@ -2406,9 +2444,12 @@ function start() {
   $("#fetch-all").addEventListener("click", fetchAllSizes);
   $("#phone-all").addEventListener("change", (e) => setAll(e.target.checked));
   $("#phone-show").addEventListener("change", (e) => { state.filter = e.target.value; state.focus = 0; renderList(); });
-  if (window.matchMedia("(hover: none)").matches) {
-    for (const id of ["#list-filter", "#watch-filter"]) $(id).placeholder = "Filter by name"; // no "/" key on touch
-  }
+  const touch = window.matchMedia("(hover: none)");
+  const filterHints = () => {
+    for (const id of ["#list-filter", "#watch-filter", "#history-filter"]) $(id).placeholder = touch.matches ? "Filter by name" : "Filter by name  /";
+  };
+  filterHints();
+  touch.addEventListener("change", filterHints);
   $("#phone-sort").addEventListener("change", (e) => {
     const sortKey = e.target.value || null;
     state.sort = { key: sortKey, dir: sortKey === "size" ? -1 : 1 };

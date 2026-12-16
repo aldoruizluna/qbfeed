@@ -386,6 +386,24 @@ def _value_still_open(text: str) -> str:
     return "]" if depth > 0 else ""
 
 
+def _drop_empty_tables(lines: list[str], names: set[str]) -> list[str]:
+    """Leave out a [table] this edit emptied: a header with nothing but blank lines under it."""
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if stripped.startswith("[") and stripped.endswith("]") and stripped[1:-1].strip() in names:
+            j = i + 1
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j == len(lines) or lines[j].strip().startswith("["):
+                i = j
+                continue
+        out.append(lines[i])
+        i += 1
+    return out
+
+
 def set_tables(path: Path, tables: dict[str, dict[str, object | None]]) -> None:
     """Set keys in tables of the config file, keeping every other line, comment and table
     as it is. A value of None removes the key. The file is checked to read back as written
@@ -433,6 +451,7 @@ def set_tables(path: Path, tables: dict[str, dict[str, object | None]]) -> None:
             while out and not out[-1].strip():
                 out.pop()
             out += ["", f"[{name}]", *rows]
+    out = _drop_empty_tables(out, set(tables))
     text = "\n".join(out).strip("\n") + "\n"
     try:
         written = tomllib.loads(text)

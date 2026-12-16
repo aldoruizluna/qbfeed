@@ -739,6 +739,8 @@ def make_handler(state: State, static: Any) -> type[BaseHTTPRequestHandler]:
                     state.link_adds.append(stamped)
             result = item_json(str(data["id"]), item, outcome.status, outcome.detail)
             result["stamped"] = stamped
+            if skip and item.files:
+                result["size"] = sum(size for path, size in item.files if path not in skip)
             batch.results[str(data["id"])] = result
             self.send_json(200, result)
 
@@ -1029,15 +1031,17 @@ def record_batch(batch: Batch) -> int:
         item = batch.items[item_id]
         if item_id in batch.results:
             result = batch.results[item_id]
-            record["results"].append(
-                history.result_record(item, result["status"], result["detail"])
-            )
+            row = history.result_record(item, result["status"], result["detail"])
+            if result.get("size") is not None:  # the files chosen, not the whole torrent
+                row["size"] = result["size"]
+            record["results"].append(row)
         elif item_id in batch.stopped:
             record["results"].append(history.result_record(item, "not_sent"))
         elif batch.statuses.get(item_id, "would_add") == "would_add":
+            # The Add tab's own words: "Not ticked", or the Problem and its reason.
             problem = batch.problems.get(item_id)
-            why = f"not read: {problem}" if problem else "left unticked"
-            record["results"].append(history.result_record(item, "not_sent", why))
+            status, why = ("problem", problem) if problem else ("unticked", "left unticked")
+            record["results"].append(history.result_record(item, status, why))
     if record["results"]:
         history.record(record)
     return len(record["results"])

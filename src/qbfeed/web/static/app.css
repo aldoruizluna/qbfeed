@@ -198,7 +198,7 @@ label.check { display: inline-flex; align-items: center; gap: 8px; font-size: 14
 }
 .btn:hover:not(:disabled) { box-shadow: var(--shadow); transform: translateY(-1px); }
 .btn:active:not(:disabled) { transform: translateY(0); box-shadow: none; }
-.btn:disabled { color: var(--mute); background: var(--panel-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
+.btn:disabled { color: var(--mute); background: var(--panel-2); border-color: var(--line); border-style: dashed; box-shadow: none; cursor: not-allowed; }
 .btn.small { min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
 .btn.primary {
   border: 2px solid transparent; color: var(--on-ink);
@@ -443,6 +443,10 @@ table.found, table.watch, table.batch-list { width: 100%; border-collapse: separ
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 13V3M4 7l4-4 4 4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .found th[aria-sort=descending] button.sort::after { transform: rotate(180deg); }
+:is(.found, .watch) th[aria-sort=none] button.sort:is(:hover, :focus-visible)::after {
+  content: ""; width: 12px; height: 12px; background: currentColor; opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6l3-3 3 3M5 10l3 3 3-3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6l3-3 3 3M5 10l3 3 3-3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .found .c-inc, .watch .c-inc { width: 46px; text-align: center; }
 .found .c-size { width: 124px; }
 .found .c-cat { width: 156px; }
@@ -486,6 +490,11 @@ tr.row.off .name { color: var(--mute); }
 .tags-input { border-style: dashed !important; border-color: var(--edge) !important; background-color: transparent !important; min-height: 34px !important; font-size: 14px; }
 tr.row:hover .tags-input, .tags-input:focus { border-color: var(--edge) !important; background-color: var(--panel) !important; }
 .tags-text { font-size: 14px; color: var(--mute); }
+.to-path { display: block; margin-top: 3px; font-size: 12px; font-weight: 700; color: var(--mute); }
+button.files-count { cursor: pointer; font-family: inherit; }
+button.files-count:hover { border-color: var(--edge); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.dialog-head h2 { margin: 0; }
 .to-folder { font-size: 14px; color: var(--mute); font-weight: 700; display: block; }
 .c-status .note { display: block; margin-top: 4px; }
 .c-status .detail { display: inline; font-size: 13px; color: var(--mute); }
@@ -664,18 +673,19 @@ body.dropping .drop-veil { display: flex; }
   body.compact .found thead th { padding-top: 6px; }
   body.compact .ramp { height: 5px; }
   /* The cells stay table cells; the line inside the name cell does the laying out. */
-  body.compact td .name-line { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-  body.compact td .name-line .name { flex: 0 1 auto; min-width: 0; }
-  body.compact td .name-line .origin { flex: none; flex-wrap: nowrap; }
+  body.compact td .name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
+  body.compact td .name-line .name { flex: 1 1 18ch; min-width: min(18ch, 100%); }
+  body.compact td .name-line .origin { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
   body.compact td .name-line .origin:has(.source) { flex-wrap: wrap; flex: 1 1 100%; }
   body.compact .c-status { white-space: nowrap; }
   body.compact .c-status .note { display: inline-flex; align-items: baseline; gap: 8px; max-width: calc(100% - 112px); margin: 0 0 0 8px; vertical-align: baseline; }
   body.compact .c-status .note .row-acts { order: -1; flex: none; margin: 0; }
   body.compact .c-status .note .detail { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  body.compact tr.row:is(.problem, .held) .c-status { white-space: normal; }
-  body.compact tr.row:is(.problem, .held) .c-status .note { display: flex; flex-wrap: wrap; max-width: none; margin: 2px 0 0; }
+  body.compact tr.row:is(.problem, .held) .c-status .note .detail { order: 0; flex: 1 1 auto; }
   body.compact tr.row:is(.problem, .held) .c-status .note .row-acts { order: 1; }
-  body.compact tr.row:is(.problem, .held) .c-status .note .detail { white-space: normal; overflow: visible; }
+  body.compact tr.row:is(.problem, .held):focus-within .c-status { white-space: normal; }
+  body.compact tr.row:is(.problem, .held):focus-within .c-status .note { display: flex; flex-wrap: wrap; max-width: none; }
+  body.compact tr.row:is(.problem, .held):focus-within .c-status .note .detail { white-space: normal; overflow: visible; }
   body.compact .size-of { display: none; } /* the whole size is in the cell's hover text */
 }
 
@@ -728,7 +738,8 @@ body.dropping .drop-veil { display: flex; }
   .list-head { grid-template-columns: minmax(0, 1fr); }
   .list-head > *, .list-tools > * { min-width: 0; }
   .list-tools .chips { flex: 1 1 100%; }
-  .phone-tools { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 10px; }
+  .phone-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .phone-tools select { width: auto; max-width: 100%; }
   .phone-tools .check { font-weight: 700; }
   .phone-tools select { min-height: 32px; border-radius: 999px; font-size: 14px; padding: 2px 28px 2px 12px; }
   .bulk-more { display: inline; margin-left: auto; }
@@ -773,6 +784,8 @@ body.dropping .drop-veil { display: flex; }
   .found tr.row > td.c-cat { grid-area: cat; }
   .found tr.row > td.c-tags { display: none; }
   .found .cat { width: 100%; }
+  .found .ramp { display: none; }
+  .conn, .slip a { min-height: 24px; display: inline-flex; align-items: center; }
   .found tr.more { display: block; }
   .found tr.more > td { display: block; padding: 0; }
   /* On a phone the whole name shows, wrapped, up to three lines. */

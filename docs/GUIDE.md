@@ -732,7 +732,8 @@ file). Press Ctrl-C in the terminal to stop it.
   read and searched straight away. **Choose files** does the same from a picker, which is
   how it works on a phone. Nothing downloads until you press **Add**. After Find the paste
   card folds away so the list has the whole width; **Edit paste** brings it back, and
-  **New paste** brings it back empty.
+  **New paste** brings it back empty; **Back to the list** folds it again without a new
+  Find.
   - **The list.** Every torrent and file link is a row with a sticker and its word:
     `would add` (the dashed outline of the star that lands when it is added; `not ticked`
     when you untick it), `held`,
@@ -757,8 +758,10 @@ file). Press Ctrl-C in the terminal to stop it.
     at once with **Take back out**. They appear on Watching only once added.
   - **Picking rows.** Tick rows one by one, Shift-click (or Shift+Space) for a range,
     use the box in the header for all or none, or press `a` for every new row and `x`
-    to clear. The bar above the list sets the category, tags or save path of every
-    ticked torrent at once; it stays in place, so ticking never moves the rows. Every
+    to clear. The bar above the list sets the category or save path of every ticked
+    torrent at once and adds tags to them (**Clear tags** empties them); it stays in
+    place, so ticking never moves the rows, and it says when the filter hides some of the
+    ticked rows. A save path set for a row shows under its category. Every
     category menu ends with **New category…**; qBittorrent creates it when the first
     torrent in it is added. Save path boxes suggest the paths you used lately and
     qBittorrent's own folders. Filter the list with the sticker chips (with counts) or by
@@ -774,8 +777,9 @@ file). Press Ctrl-C in the terminal to stop it.
     one; each sticker shows the foil edge while it is placed, then lands (`added · 14:02`,
     `queued`, `failed` with the reason), one row at a time; files are marked `saved`
     when they finish.
-    **Stop** (or Esc) is a separate button: it leaves the rest `not sent` and stops
-    running downloads, which resume when added again. If a row can't be sent, adding
+    **Stop** (or Esc twice) is a separate button: it leaves the rest `not sent`, ticked,
+    so one more press of Add sends them, and stops running downloads, which resume when
+    added again. A `failed` row can be ticked and sent again too. If a row can't be sent, adding
     stops there and the reason stays on that row and in the Add bar; only a lost
     connection to qBittorrent uses the banner at the top. Rows already added are frozen.
     If web links were ignored, the list says which, and **Download the web links as

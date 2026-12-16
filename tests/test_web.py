@@ -198,6 +198,12 @@ class ConfigWriteTest(unittest.TestCase):
         self.assertEqual(settings.defaults.category, 'say "hi" \\ there')
         self.assertEqual((settings.defaults.tags, settings.defaults.paused), (("c",), None))
 
+    def test_a_table_left_empty_is_left_out(self):
+        original = 'url = "http://nas:8080"\n\n[defaults]\ntags = ["a"]\n'
+        self.path.write_text(original, encoding="utf-8")
+        config.set_tables(self.path, {"defaults": {"tags": None}})
+        self.assertEqual(self.path.read_text(encoding="utf-8"), 'url = "http://nas:8080"\n')
+
     def test_a_file_it_cannot_update_safely_is_left_alone(self):
         original = 'defaults = { category = "x" }\n'
         self.path.write_text(original, encoding="utf-8")

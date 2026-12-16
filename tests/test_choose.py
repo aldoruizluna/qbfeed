@@ -257,9 +257,10 @@ class ChooseWebTest(WebTestCase):
         kept = {r["display_name"]: r for r in history.load()[0]["results"]}
         self.assertEqual(kept["Big Buck Bunny"]["status"], "added")
         self.assertEqual(
-            (kept["Left Out"]["status"], kept["Left Out"]["detail"]), ("not_sent", "left unticked")
+            (kept["Left Out"]["status"], kept["Left Out"]["detail"]), ("unticked", "left unticked")
         )
-        self.assertTrue(kept["gone.iso"]["detail"].startswith("not read: the server answered 404"))
+        self.assertEqual(kept["gone.iso"]["status"], "problem")
+        self.assertTrue(kept["gone.iso"]["detail"].startswith("the server answered 404"))
 
     def test_watching_shows_when_add_was_pressed_and_undo_keeps_it(self):
         batch_id, row_id, _ = self.hold_and_wait(magnet(HASH_A, "Big+Buck+Bunny") + "\n")
