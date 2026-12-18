@@ -10,7 +10,7 @@ from qbfeed import cli, config
 from qbfeed.cli import STATES, main, safe_text
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, HASH_B, HASH_C, magnet, make_torrent
+from .helpers import HASH_A, HASH_B, HASH_C, REFUSED_TIMEOUT, magnet, make_torrent
 from .test_client import free_port
 
 
@@ -278,7 +278,7 @@ class SendTest(CliTestCase):
 
     def test_unreachable_gives_one_error_with_a_next_step(self):  # F3, F9, F12, F16
         text = f"{magnet(HASH_A, 'a')}\nhttps://dl.example/b.torrent\n"
-        code, out, err = self.run_cli("--timeout", "2", stdin=text)
+        code, out, err = self.run_cli("--timeout", REFUSED_TIMEOUT, stdin=text)
         self.assertEqual(code, 3)
         lines = err.strip().splitlines()
         self.assertEqual(len(lines), 2)
@@ -520,7 +520,7 @@ class RoundTwoTest(CliTestCase):
     def test_confirm_does_not_ask_when_qbittorrent_is_off(self):  # F1
         asked = []
         code, out, err = self.run_cli(
-            "-i", "--timeout", "2", stdin=magnet(HASH_A), ask=lambda p: asked.append(p)
+            "-i", "--timeout", REFUSED_TIMEOUT, stdin=magnet(HASH_A), ask=lambda p: asked.append(p)
         )
         self.assertEqual((code, asked), (3, []))
         self.assertIn("would add", out)

@@ -10,7 +10,7 @@ from qbfeed.client import (
 from qbfeed.models import Item, Meta
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, HASH_B, magnet, make_torrent
+from .helpers import HASH_A, HASH_B, REFUSED_TIMEOUT, magnet, make_torrent
 
 
 def free_port() -> int:
@@ -138,7 +138,9 @@ class PlainLanguageTest(unittest.TestCase):
     def test_refused_connection_names_the_cause_without_errno(self):
         port = free_port()
         with self.assertRaises(ConnectionFailed) as ctx:
-            QBittorrentClient(f"http://127.0.0.1:{port}", timeout=2).app_version()
+            QBittorrentClient(
+                f"http://127.0.0.1:{port}", timeout=float(REFUSED_TIMEOUT)
+            ).app_version()
         message = str(ctx.exception)
         self.assertIn(f"nothing is listening at 127.0.0.1:{port}", message)
         self.assertNotIn("Errno", message)

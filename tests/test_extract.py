@@ -341,7 +341,8 @@ class ReportingTest(unittest.TestCase):
         self.assertEqual((len(result.items), result.duplicates), (1, 2))
 
     def test_format_errors_say_where(self):
-        with self.assertRaisesRegex(FormatError, r"JSON \(line 2, column 1"):
+        # Python 3.12 points at the closing brace; 3.13 names the trailing comma itself.
+        with self.assertRaisesRegex(FormatError, r"JSON \(line (2, column 1|1, column 8)"):
             extract('{"a": 1,\n}', "json")
         with self.assertRaisesRegex(FormatError, "no magnet, hash, torrent_url or url column"):
             extract("name,size\na,1\n", "csv")

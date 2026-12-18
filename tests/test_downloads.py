@@ -21,7 +21,7 @@ from qbfeed.extract import Options, extract
 from qbfeed.models import Item
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, magnet
+from .helpers import HASH_A, REFUSED_TIMEOUT, magnet
 from .test_cli import FakeStdin
 from .test_client import free_port
 
@@ -319,7 +319,7 @@ class CliDownloadTest(DownloadTestCase):
     def test_files_still_download_when_qbittorrent_is_off(self):
         text = f"{magnet(HASH_A, 'a')}\n{self.web.url}/isos/debian-test.iso\n"
         code, out, err = self.run_cli(
-            "--download-dir", str(self.folder), "--timeout", "2", stdin=text
+            "--download-dir", str(self.folder), "--timeout", REFUSED_TIMEOUT, stdin=text
         )
         self.assertEqual(code, 3)
         self.assertIn("Nothing was sent to qBittorrent: 1 torrent still to add.", out)

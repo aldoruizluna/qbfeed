@@ -134,12 +134,26 @@ def positive_seconds(value: str) -> float:
         ) from None
 
 
+class HelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """Write an option's value after each of its spellings: `-f FORMAT, --format FORMAT`.
+
+    Python 3.13 shortened this to `-f, --format FORMAT`. Pinning one layout keeps
+    `qbfeed --help`, and its copy in docs/GUIDE.md, the same on 3.11 to 3.13.
+    """
+
+    def _format_action_invocation(self, action: argparse.Action) -> str:
+        if not action.option_strings or action.nargs == 0:
+            return super()._format_action_invocation(action)
+        value = self._format_args(action, self._get_default_metavar_for_optional(action))
+        return ", ".join(f"{option} {value}" for option in action.option_strings)
+
+
 def build_parser() -> Parser:
     parser = Parser(
         prog="qbfeed",
         description=DESCRIPTION,
         epilog=EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        formatter_class=HelpFormatter,
     )
     source = parser.add_argument_group("input")
     source.add_argument(

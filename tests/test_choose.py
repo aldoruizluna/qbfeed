@@ -12,7 +12,7 @@ from qbfeed.engine import Session, probe
 from qbfeed.models import Item, Meta
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, HASH_C, bencode, magnet
+from .helpers import HASH_A, HASH_C, assert_owner_only, bencode, magnet
 from .test_downloads import FileServer
 from .test_web import WebTestCase
 
@@ -289,7 +289,7 @@ class ChooseWebTest(WebTestCase):
         batch = self.call("POST", "/api/find", {"text": text, "files": []})[1]
         self.call("POST", "/api/add", {"batch": batch["batch"], "id": batch["items"][0]["id"]})
         path = os.path.join(os.environ["XDG_STATE_HOME"], "qbfeed", "watched.json")
-        self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+        assert_owner_only(self, path)
         self.start(self.fake.url)  # a second server, as after a restart
         names = [t["name"] for t in self.call("GET", "/api/watch")[1]["torrents"]]
         self.assertEqual(names, ["Big Buck Bunny"])

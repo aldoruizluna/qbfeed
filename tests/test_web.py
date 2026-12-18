@@ -14,7 +14,7 @@ from qbfeed.web import State, check_password, hash_password, serve
 from qbfeed.web import main as web_main
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, HASH_B, magnet, make_torrent
+from .helpers import HASH_A, HASH_B, assert_owner_only, magnet, make_torrent
 from .test_client import free_port
 from .test_downloads import FileServer
 
@@ -139,7 +139,7 @@ class SettingsTest(WebTestCase):
         self.assertEqual(saved.defaults.tags, ("iso", "inbox"))
         self.assertEqual((saved.defaults.save_path, saved.defaults.paused), ("/data/isos", True))
         self.assertEqual(saved.download_dir, folder)
-        self.assertEqual(oct(os.stat(self.config_path()).st_mode & 0o777), "0o600")
+        assert_owner_only(self, self.config_path())
         status_now = self.call("GET", "/api/status")[1]
         self.assertEqual(status_now["defaults"]["category"], "linux")
         self.assertEqual(status_now["downloads"]["from"], "config")
@@ -266,7 +266,7 @@ class FlowTest(WebTestCase):
         saved = history.load()
         statuses = sorted(r["status"] for r in saved[0]["results"])
         self.assertEqual(statuses, ["added", "exists", "not_sent"])
-        self.assertEqual(oct(os.stat(history.history_path()).st_mode & 0o777), "0o600")
+        assert_owner_only(self, history.history_path())
 
         status, listing, _ = self.call("GET", "/api/history")
         counts = listing["batches"][0]["counts"]
