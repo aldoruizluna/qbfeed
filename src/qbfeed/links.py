@@ -53,6 +53,15 @@ def normalize_hash(value: str) -> str | None:
     return None
 
 
+def magnet_size(uri: str) -> int | None:
+    """The exact length a magnet announces in its xl parameter, if any."""
+    _, _, query = uri.partition("?")
+    for value in parse_qs(query).get("xl", []):
+        if value.isdigit() and int(value) > 0:
+            return int(value)
+    return None
+
+
 def parse_magnet(uri: str) -> tuple[bool, str | None, str | None]:
     """Return (valid, v1 info hash, display name) for a magnet URI."""
     _, _, query = uri.partition("?")
@@ -84,6 +93,34 @@ def is_torrent_url(url: str) -> bool:
     except ValueError:
         return False
     return path.lower().endswith(".torrent")
+
+
+# File types a direct link most likely downloads, rather than shows as a web page.
+DOWNLOAD_EXTENSIONS = frozenset(
+    """
+    7z aab aac aiff alac apk appimage appx arj asc azw3 bin bmp bz2 cab cbr cbz cr2 csv db deb
+    djvu dmg dng doc docx egg epub esd exe flac flatpak flv gem gif gz heic img ipa iso jar jpeg
+    jpg lz lzh lzma m2ts m4a m4v md5 mka mkv mobi mov mp3 mp4 mpeg mpg msi msix nef odp ods odt
+    oga ogg ogv opus otf ova ovf parquet pdf pkg png ppt pptx psd qcow2 rar rpm rtf run sha1
+    sha256 sha512 sig snap sqlite tar tbz2 tgz tif tiff ts tsv ttf txt txz vhd vhdx vmdk wav
+    webm webp whl wim wma wmv woff woff2 xls xlsx xpi xz z zip zst 3gp
+    """.split()
+)
+
+
+def file_extension(url: str) -> str:
+    """The extension of the last path segment, lowercase, without the dot ('' if none)."""
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return ""
+    last = path.rsplit("/", 1)[-1]
+    return last.rsplit(".", 1)[-1].lower() if "." in last.strip(".") else ""
+
+
+def is_download_url(url: str) -> bool:
+    """A direct link to a file qbfeed can save itself (not a .torrent, not a web page)."""
+    return file_extension(url) in DOWNLOAD_EXTENSIONS
 
 
 def hash_to_magnet(info_hash: str, name: str | None = None) -> str:

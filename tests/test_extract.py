@@ -292,3 +292,59 @@ class TextTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReportingTest(unittest.TestCase):
+    """What the extractor tells the CLI besides the torrents (F13, F14, F28)."""
+
+    def test_flavors(self):
+        rss_magnet = magnet(HASH_A).replace("&", "&amp;")
+        rss = (
+            f"<rss><channel><item><title>A</title><guid>{rss_magnet}</guid></item></channel></rss>"
+        )
+        atom = (
+            '<feed xmlns="http://www.w3.org/2005/Atom"><entry><link rel="enclosure" '
+            'type="application/x-bittorrent" href="https://x.example/a"/></entry></feed>'
+        )
+        cases = {
+            json.dumps({"magnet": magnet(HASH_A)}): "JSON",
+            f"hash\tname\n{HASH_A}\tAlpha\n": "TSV",
+            f"name,magnet\nA,{magnet(HASH_A)}\n": "CSV",
+            rss: "RSS",
+            atom: "Atom",
+            f'<html><a href="{magnet(HASH_A)}">x</a></html>': "HTML",
+            f"see\n```\n{magnet(HASH_A)}\n```\n": "Markdown",
+            magnet(HASH_A): "text",
+        }
+        for text, flavor in cases.items():
+            with self.subTest(flavor=flavor):
+                self.assertEqual(extract(text).flavor, flavor)
+
+    def test_skipped_web_links_are_counted_once(self):
+        text = json.dumps(
+            [
+                {"name": "page", "url": "https://example.com/page"},
+                {"homepage": "https://example.com", "magnet": magnet(HASH_A)},
+            ]
+        )
+        self.assertEqual(extract(text).skipped_links, 2)
+        self.assertEqual(
+            extract("a https://x.example/p and https://y.example/q\n").skipped_links, 2
+        )
+        self.assertEqual(
+            extract("https://x.example/p", options=Options(any_url=True)).skipped_links, 0
+        )
+
+    def test_duplicates_are_counted(self):
+        text = f"{magnet(HASH_A)}\n{magnet(HASH_A.upper())}\n{HASH_A}\n"
+        result = extract(text)
+        self.assertEqual((len(result.items), result.duplicates), (1, 2))
+
+    def test_format_errors_say_where(self):
+        # Python 3.12 points at the closing brace; 3.13 names the trailing comma itself.
+        with self.assertRaisesRegex(FormatError, r"JSON \(line (2, column 1|1, column 8)"):
+            extract('{"a": 1,\n}', "json")
+        with self.assertRaisesRegex(FormatError, "no magnet, hash, torrent_url or url column"):
+            extract("name,size\na,1\n", "csv")
+        with self.assertRaisesRegex(FormatError, "declares a DTD"):
+            extract('<!DOCTYPE x [<!ENTITY a "b">]><rss/>', "xml")

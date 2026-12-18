@@ -10,7 +10,7 @@ from qbfeed.client import (
 from qbfeed.models import Item, Meta
 
 from .fake_qbittorrent import FakeQBittorrent
-from .helpers import HASH_A, HASH_B, magnet, make_torrent
+from .helpers import HASH_A, HASH_B, REFUSED_TIMEOUT, magnet, make_torrent
 
 
 def free_port() -> int:
@@ -40,7 +40,7 @@ class ClientTest(unittest.TestCase):
             client.login()  # no username: nothing to do
             with self.assertRaises(AuthFailed) as ctx:
                 client.add(Item("magnet", magnet(HASH_A), info_hash=HASH_A))
-            self.assertIn("QBT_USERNAME", str(ctx.exception))
+            self.assertIn("QBT_USERNAME", ctx.exception.hint)
 
     def test_auth_bypass_without_username(self):
         with FakeQBittorrent(username=None) as fake:
@@ -109,7 +109,7 @@ class ClientTest(unittest.TestCase):
         client = QBittorrentClient(f"http://127.0.0.1:{free_port()}", timeout=2)
         with self.assertRaises(ConnectionFailed) as ctx:
             client.app_version()
-        self.assertIn("Web UI", str(ctx.exception))
+        self.assertIn("Web UI", ctx.exception.hint)
 
 
 class ParseAddResponseTest(unittest.TestCase):
@@ -132,3 +132,33 @@ class ParseAddResponseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlainLanguageTest(unittest.TestCase):
+    def test_refused_connection_names_the_cause_without_errno(self):
+        port = free_port()
+        with self.assertRaises(ConnectionFailed) as ctx:
+            QBittorrentClient(
+                f"http://127.0.0.1:{port}", timeout=float(REFUSED_TIMEOUT)
+            ).app_version()
+        message = str(ctx.exception)
+        self.assertIn(f"nothing is listening at 127.0.0.1:{port}", message)
+        self.assertNotIn("Errno", message)
+        self.assertNotIn("→", message)
+
+    def test_unknown_host(self):
+        with self.assertRaises(ConnectionFailed) as ctx:
+            QBittorrentClient("http://qbfeed-no-such-host.invalid:8080", timeout=2).app_version()
+        self.assertIn("was not found", str(ctx.exception))
+
+    def test_refusal_wording_depends_on_what_was_sent(self):
+        self.assertIn("the link did not give", parse_add_response(200, "Fails.", "url").detail)
+        self.assertIn("refused the file", parse_add_response(409, "", "file").detail)
+
+    def test_password_is_only_asked_for_when_needed(self):
+        asked = []
+        with FakeQBittorrent() as fake:
+            client = QBittorrentClient(fake.url, "admin", lambda: asked.append(1) or "secret")
+            self.assertEqual(asked, [])
+            client.login()
+        self.assertEqual(asked, [1])

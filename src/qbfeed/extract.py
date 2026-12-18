@@ -15,7 +15,7 @@ from typing import Any
 
 from . import links
 from .bencode import torrent_info
-from .models import Item, Meta
+from .models import Item, Meta, parse_bool, parse_size
 
 FORMATS = ("auto", "json", "jsonl", "csv", "xml", "toml", "text")
 
@@ -64,6 +64,7 @@ SAVE_PATH_KEYS = {
 }
 PAUSED_KEYS = {"paused", "stopped", "startpaused", "addpaused", "addstopped"}
 RENAME_KEYS = {"rename"}
+SIZE_KEYS = ("size", "length", "totalsize", "contentlength", "bytes", "filesize", "sizebytes")
 # Keys that only appear in records describing a torrent (indexer results).
 TORRENT_SHAPE_KEYS = {
     "seeders",
@@ -92,6 +93,7 @@ KNOWN_KEYS = (
     | SAVE_PATH_KEYS
     | PAUSED_KEYS
     | RENAME_KEYS
+    | set(SIZE_KEYS)
     | TORRENT_SHAPE_KEYS
 )
 RECORD_KEYS = MAGNET_KEYS | DOWNLOAD_KEYS | HASH_KEYS | GENERIC_URL_KEYS
@@ -104,6 +106,7 @@ PRIORITY = {
     "download_url": 3,
     "hash": 4,
     "generic_url": 5,
+    "direct": 6,
 }
 
 FENCE_RE = re.compile(
@@ -129,6 +132,9 @@ FENCE_LANGS = {
 class Options:
     any_url: bool = False
     base_dir: str = "."
+    read_paths: bool = True  # look for .torrent files named in the text (never for the web)
+    downloads: bool = True  # direct links to files become downloads qbfeed saves itself
+    any_file: bool = False  # every other web link is a file to download (pages are refused)
 
 
 @dataclass
@@ -136,6 +142,11 @@ class Extraction:
     items: list[Item] = field(default_factory=list)
     format: str = "text"
     warnings: list[str] = field(default_factory=list)
+    flavor: str = "text"  # what a person would call the input: Markdown, RSS, TSV…
+    skipped_links: int = 0  # web links that did not look like torrents
+    bad_magnets: int = 0  # magnet links without a BitTorrent hash
+    duplicates: int = 0  # torrents written more than once in this input
+    skipped_urls: list[str] = field(default_factory=list)  # the skipped web links themselves
 
 
 @dataclass
@@ -149,6 +160,24 @@ class _Context:
     def __init__(self, options: Options) -> None:
         self.options = options
         self.warnings: list[str] = []
+        self.skipped = 0
+        self.skipped_urls: list[str] = []
+        self.bad_magnets = 0
+        self.flavor = "text"
+
+    def skip(self, *urls: str) -> None:
+        """Count web links left out, and keep them so they can be shown."""
+        self.skipped += len(urls)
+        self.skipped_urls.extend(urls)
+
+    def checkpoint(self) -> tuple[int, int, int, int]:
+        return len(self.warnings), self.skipped, self.bad_magnets, len(self.skipped_urls)
+
+    def rollback(self, point: tuple[int, int, int, int]) -> None:
+        """Forget what a parse attempt that was not used reported."""
+        del self.warnings[point[0] :]
+        self.skipped, self.bad_magnets = point[1], point[2]
+        del self.skipped_urls[point[3] :]
 
     # -- classification ---------------------------------------------------
 
@@ -175,10 +204,18 @@ class _Context:
     def _classify_url(self, url: str, nkey: str | None) -> _Candidate | None:
         if links.is_torrent_url(url):
             return _Candidate("torrent_url", url)
+        if links.is_download_url(url):
+            if self.options.downloads:
+                return _Candidate("direct", url)
+            self.skip(url)
+            return None
         if nkey in DOWNLOAD_KEYS or self.options.any_url:
             return _Candidate("download_url", url)
+        if self.options.any_file and self.options.downloads:
+            return _Candidate("direct", url)
         if nkey in GENERIC_URL_KEYS:
             return _Candidate("generic_url", url)
+        self.skip(url)
         return None
 
     def string_candidates(self, raw: str, nkey: str | None) -> list[tuple[_Candidate, bool]]:
@@ -186,6 +223,9 @@ class _Context:
         whole = self.classify(raw, nkey)
         if whole:
             return [(whole, False)]
+        stripped = raw.strip()
+        if links.is_http_url(stripped):
+            return []  # one web link, already judged (and counted) by classify
         return [(c, True) for c in self.scan_line(raw)]
 
     def scan_line(self, line: str) -> list[_Candidate]:
@@ -197,9 +237,16 @@ class _Context:
             url = links.clean_link(match.group())
             if links.is_torrent_url(url):
                 found.append(_Candidate("torrent_url", url))
-            elif self.options.any_url:
+            elif links.is_download_url(url) and self.options.downloads:
+                found.append(_Candidate("direct", url))
+            elif self.options.any_url and not links.is_download_url(url):
                 found.append(_Candidate("download_url", url))
-        for match in links.LABELED_HASH_RE.finditer(line):
+            elif self.options.any_file and self.options.downloads:
+                found.append(_Candidate("direct", url))
+            else:
+                self.skip(url)
+        # A magnet's own "btih:" is not a second, labelled hash.
+        for match in links.LABELED_HASH_RE.finditer(links.MAGNET_RE.sub(" ", line)):
             found.append(_Candidate("hash", match.group(1).lower()))
         lone = links.LONE_HASH_RE.match(line)
         if lone:
@@ -225,6 +272,8 @@ class _Context:
         return found
 
     def _torrent_path(self, text: str) -> str | None:
+        if not self.options.read_paths:
+            return None
         path = os.path.expanduser(text)
         if not os.path.isabs(path):
             path = os.path.join(self.options.base_dir, path)
@@ -244,19 +293,28 @@ class _Context:
         origin: str,
         name: str | None = None,
         rename: str | None = None,
+        size: int | None = None,
     ) -> Item | None:
         if cand.kind == "magnet":
             valid, info_hash, dn = links.parse_magnet(cand.value)
             if not valid:
+                self.bad_magnets += 1
                 self.warnings.append(f"{origin}: skipped magnet without a BitTorrent hash")
                 return None
-            return Item("magnet", cand.value, name or dn, info_hash, meta, rename, origin)
+            item = Item("magnet", cand.value, name or dn, info_hash, meta, rename, origin)
+            item.size = size or links.magnet_size(cand.value)
+            return item
         if cand.kind == "hash":
             uri = links.hash_to_magnet(cand.value, name)
-            return Item("magnet", uri, name, cand.value, meta, rename, origin)
+            item = Item("magnet", uri, name, cand.value, meta, rename, origin)
+            item.size = size
+            return item
         if cand.kind == "file":
             return self.file_item(cand.value, meta, origin, name, rename)
-        return Item("url", cand.value, name, None, meta, rename, origin)
+        kind = "download" if cand.kind == "direct" else "url"
+        item = Item(kind, cand.value, name, None, meta, rename, origin)
+        item.size = size
+        return item
 
     def file_item(
         self,
@@ -280,7 +338,9 @@ class _Context:
         except ValueError as exc:
             self.warnings.append(f"{origin}: {path} is not a valid torrent ({exc})")
             return None
-        return Item("file", path, name or info.name, info.info_hash, meta, rename, origin, data)
+        return Item(
+            "file", path, name or info.name, info.info_hash, meta, rename, origin, data, info.size
+        )
 
     # -- structured data --------------------------------------------------
 
@@ -311,6 +371,8 @@ class _Context:
         meta = inherited.merged(record_meta(record)) if read_meta else inherited
         name = _first_string(record, NAME_KEYS)
         rename = _first_string(record, tuple(RENAME_KEYS)) if read_meta else None
+        by_norm = {norm_key(k): v for k, v in record.items()}
+        size = next((parse_size(by_norm[k]) for k in SIZE_KEYS if k in by_norm), None)
 
         scalar: list[_Candidate] = []
         listed: list[tuple[str, _Candidate]] = []
@@ -334,17 +396,44 @@ class _Context:
 
         # A bare "link"/"url" may be a web page; trust it only in indexer-like records.
         if not (TORRENT_SHAPE_KEYS & nkeys.keys() or self.options.any_url):
-            scalar = [c for c in scalar if c.kind != "generic_url"]
-            listed = [(p, c) for p, c in listed if c.kind != "generic_url"]
+            kept_scalar = [c for c in scalar if c.kind != "generic_url"]
+            kept_listed = [(p, c) for p, c in listed if c.kind != "generic_url"]
+            self.skip(
+                *[c.value for c in scalar if c.kind == "generic_url"],
+                *[c.value for _, c in listed if c.kind == "generic_url"],
+            )
+            scalar, listed = kept_scalar, kept_listed
 
         origin = path or "$"
+        # Each direct file link is a file of its own; only torrent links collapse into one.
+        direct = [c for c in scalar if c.kind == "direct"]
+        scalar = [c for c in scalar if c.kind != "direct"]
+        for cand in direct:
+            alone = len(direct) == 1 and not scalar and not listed
+            self._append(
+                out,
+                self.to_item(
+                    cand,
+                    meta,
+                    f"{origin}.{cand.key}",
+                    name if alone else None,
+                    rename if alone else None,
+                    size if alone else None,
+                ),
+            )
         if len(scalar) >= 2 and all(norm_key(c.key) not in KNOWN_KEYS for c in scalar):
             # {"Ubuntu": "magnet:…", "Fedora": "magnet:…"}: name → link pairs.
             for cand in scalar:
                 self._append(out, self.to_item(cand, meta, f"{origin}.{cand.key}", cand.key))
         elif scalar:
             best = min(scalar, key=lambda c: PRIORITY[c.kind])
-            self._append(out, self.to_item(best, meta, origin, name, rename))
+            self._append(out, self.to_item(best, meta, origin, name, rename, size))
+        elif len(listed) == 1:
+            # The record's only torrent, written in a column qbfeed has no name for: the
+            # record's name and size are still its own.
+            child_path, cand = listed[0]
+            self._append(out, self.to_item(cand, meta, child_path, name, rename, size))
+            listed = []
         for child_path, cand in listed:
             self._append(out, self.to_item(cand, meta, child_path))
 
@@ -363,20 +452,6 @@ def _first_string(record: dict, keys: Iterable[str]) -> str | None:
         value = by_norm.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
-    return None
-
-
-def _parse_bool(value: Any) -> bool | None:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered in {"true", "yes", "y", "1", "on"}:
-            return True
-        if lowered in {"false", "no", "n", "0", "off"}:
-            return False
     return None
 
 
@@ -402,7 +477,7 @@ def record_meta(record: dict) -> Meta:
             if "://" not in value and not value.lower().startswith("magnet:"):
                 save_path = value.strip()
         elif nkey in PAUSED_KEYS:
-            paused = _parse_bool(value)
+            paused = parse_bool(value)
     return Meta(category, tags or (), save_path, paused)
 
 
@@ -422,6 +497,7 @@ def _parse_json(text: str, ctx: _Context) -> list[Item] | None:
         return None
     out: list[Item] = []
     ctx.walk(data, Meta(), "$", None, out)
+    ctx.flavor = "JSON"
     return out
 
 
@@ -438,6 +514,7 @@ def _parse_jsonl(text: str, ctx: _Context) -> list[Item] | None:
         except (json.JSONDecodeError, RecursionError):
             return None
         ctx.walk(data, Meta(), f"line {number}", None, out)
+    ctx.flavor = "JSON Lines"
     return out
 
 
@@ -458,6 +535,7 @@ def _parse_xml(text: str, ctx: _Context) -> list[Item] | None:
     out: list[Item] = []
     for index, element in enumerate(records):
         ctx.walk_record(_xml_record(element), Meta(), f"item {index + 1}", out, read_meta=False)
+    ctx.flavor = {"rss": "RSS", "feed": "Atom"}.get(_local(root.tag), "XML")
     return out
 
 
@@ -508,6 +586,7 @@ def _parse_csv(text: str, ctx: _Context) -> list[Item] | None:
             ctx.walk_record(record, Meta(), f"row {number}", out)
     except csv.Error:
         return None
+    ctx.flavor = "TSV" if dialect.delimiter == "\t" else "CSV"
     return out
 
 
@@ -520,6 +599,7 @@ def _parse_toml(text: str, ctx: _Context) -> list[Item] | None:
         return None
     out: list[Item] = []
     ctx.walk(data, Meta(), "", None, out)
+    ctx.flavor = "TOML"
     return out
 
 
@@ -550,6 +630,13 @@ def _parse_text(text: str, ctx: _Context, fences: bool = True) -> list[Item]:
         for number, line in enumerate(segment.splitlines(), start=first_line):
             for cand in ctx.scan_line(line):
                 _Context._append(out, ctx.to_item(cand, Meta(), f"line {number}"))
+    # Named last: a fenced block's own parser names its format while it runs.
+    if len(segments) > 1:
+        ctx.flavor = "Markdown"
+    elif text.lstrip().startswith("<"):
+        ctx.flavor = "HTML"
+    else:
+        ctx.flavor = "text"
     return out
 
 
@@ -558,11 +645,13 @@ def _parse_block(body: str, lang: str, ctx: _Context, label: str) -> list[Item]:
     order = [preferred] if preferred else []
     order += [f for f in STRUCTURED if f != preferred]
     for fmt in order:
+        point = ctx.checkpoint()
         items = PARSERS[fmt](body, ctx)
         if items:
             for item in items:
                 item.origin = f"{label} {item.origin}".strip()
             return items
+        ctx.rollback(point)
     return []
 
 
@@ -576,8 +665,66 @@ PARSERS: dict[str, Parser] = {
 STRUCTURED = ("json", "jsonl", "xml", "csv", "toml")
 
 
+FORMAT_NAMES = {"json": "JSON", "jsonl": "JSON Lines", "csv": "CSV", "xml": "XML", "toml": "TOML"}
+
+
 class FormatError(ValueError):
     """Raised when a forced ``--format`` does not match the input."""
+
+
+def diagnose(fmt: str, text: str) -> str:
+    """Say why ``text`` is not ``fmt``, for the error message."""
+    stripped = text.strip()
+    if not stripped:
+        return "it is empty"
+    if fmt == "json":
+        try:
+            json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            return f"line {exc.lineno}, column {exc.colno}: {exc.msg}"
+        except RecursionError:
+            return "it is nested too deeply"
+        return "it is a single value, not an object or a list"
+    if fmt == "jsonl":
+        for number, line in enumerate(text.splitlines(), 1):
+            if line.strip():
+                try:
+                    if line.lstrip()[:1] in "[{":
+                        json.loads(line)
+                        continue
+                except (json.JSONDecodeError, RecursionError):
+                    pass
+                return f"line {number} is not a JSON object"
+        return "it has no JSON lines"
+    if fmt == "xml":
+        if not stripped.startswith("<"):
+            return "it does not start with <"
+        if "<!DOCTYPE" in stripped[:4096].upper() or "<!ENTITY" in stripped.upper():
+            return "it declares a DTD, which qbfeed does not read"
+        try:
+            ET.fromstring(stripped)
+        except ET.ParseError as exc:
+            line, column = exc.position
+            return f"line {line}, column {column + 1}: {str(exc).split(':')[0]}"
+        return "it has no <item> or <entry> elements"
+    if fmt == "csv":
+        lines = stripped.splitlines()
+        if len(lines) < 2:
+            return "it needs a header row and at least one data row"
+        try:
+            dialect = csv.Sniffer().sniff("\n".join(lines[:20]), delimiters=",\t;|")
+        except csv.Error:
+            return "no column separator found (comma, tab, ; or |)"
+        header = next(csv.reader([lines[0]], dialect=dialect), [])
+        shown = ", ".join(header[:6]) + (", …" if len(header) > 6 else "")
+        return f"its header ({shown}) has no magnet, hash, torrent_url or url column"
+    if fmt == "toml":
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            return str(exc)
+        return "it has no tables or values"
+    return "it could not be read"
 
 
 def extract(text: str, fmt: str = "auto", options: Options | None = None) -> Extraction:
@@ -592,17 +739,29 @@ def extract(text: str, fmt: str = "auto", options: Options | None = None) -> Ext
     elif fmt != "auto":
         items = PARSERS[fmt](text, ctx)
         if items is None:
-            raise FormatError(f"input is not valid {fmt}")
+            raise FormatError(f"is not valid {FORMAT_NAMES[fmt]} ({diagnose(fmt, text)})")
     else:
         items = None
         for name in STRUCTURED:
+            point = ctx.checkpoint()
             found = PARSERS[name](text, ctx)
             if found:
                 items, used = found, name
                 break
+            ctx.rollback(point)
         if not items:
             items, used = _parse_text(text, ctx), "text"
-    return Extraction(dedupe(items), used, ctx.warnings)
+    unique = dedupe(items)
+    return Extraction(
+        unique,
+        used,
+        ctx.warnings,
+        ctx.flavor,
+        ctx.skipped,
+        ctx.bad_magnets,
+        len(items) - len(unique),
+        list(dict.fromkeys(ctx.skipped_urls)),
+    )
 
 
 def dedupe(items: Iterable[Item]) -> list[Item]:

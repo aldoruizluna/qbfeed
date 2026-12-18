@@ -1,4 +1,19 @@
 import hashlib
+import os
+import sys
+import unittest
+
+
+def assert_owner_only(case: unittest.TestCase, path) -> None:
+    """The file can be read by its owner only (mode 600).
+
+    Windows has no POSIX modes: `os.chmod` there sets only the read-only bit, so
+    every file reports 0o666. qbfeed relies on the per-user profile folders for
+    the same protection on Windows and does not warn there (config._readable_by_others).
+    """
+    if sys.platform.startswith("win"):
+        return
+    case.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
 
 
 def bencode(value) -> bytes:
@@ -28,6 +43,10 @@ def make_torrent(name: str = "example.iso", v1: bool = True) -> tuple[bytes, str
     data = bencode({"announce": "udp://tracker.example.org:1337", "info": info})
     return data, hashlib.sha1(bencode(info)).hexdigest() if v1 else None
 
+
+# Windows retries a refused connection to a local port for about 2 s before it
+# reports the refusal; with a 2 s timeout the timeout won. Elsewhere the refusal is immediate.
+REFUSED_TIMEOUT = "10"
 
 HASH_A = "3b1a1469c180f447b77021074dbbccaef62611e7"
 HASH_B = "8f18036b7a205c9347cb84a253975e12f7adddf2"
